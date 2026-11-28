@@ -1,6 +1,6 @@
 /**
- * Shared data contracts used by both the mobile PWA (`src/web`) and the
- * host bridge (`src/server`).
+ * Shared data contracts used by the PWA (`src/web`), always-on watcher
+ * (`src/watcher`), and recurrence/reminder utilities (`src/shared`).
  */
 
 /** Lifecycle of a memo while it lives in the on-device queue. */
@@ -84,15 +84,87 @@ export interface HealthStatus {
   sseClients?: number;
 }
 
-/** Standard calendar event item compatible with FullCalendar and CalDAV / RFC 5545. */
+/** Curated OLED-safe swatch keys harmonious with both Kuro Sakura and Kuro Midori. */
+export type CalendarColorKey =
+  | 'teal'
+  | 'amber'
+  | 'violet'
+  | 'rose'
+  | 'sky'
+  | 'emerald'
+  | 'coral'
+  | 'slate';
+
+/** Supported recurrence frequencies for calendar events. */
+export type RecurrenceFreq = 'none' | 'weekly' | 'monthly' | 'yearly';
+
+/** Recurrence rule attached to a CalendarEventItem. */
+export interface CalendarRecurrence {
+  freq: RecurrenceFreq;
+  /** Repeat every N weeks/months/years (defaults to 1). */
+  interval?: number;
+  /** For `weekly`: weekday indices 0 (Sun) .. 6 (Sat). Defaults to start date's weekday. */
+  byWeekday?: number[];
+  /** Optional inclusive end date (`YYYY-MM-DD`). */
+  until?: string;
+  /** Specific occurrence start dates (`YYYY-MM-DD`) excluded from the series. */
+  exdates?: string[];
+}
+
+/** User-managed calendar category tag stored in Firestore `calendarTags/{id}`. */
+export interface CalendarTagItem {
+  id: string;
+  /** Display name without leading `#` (e.g. `kuliah`, `event`, `personal`). */
+  name: string;
+  color: CalendarColorKey;
+  sortOrder: number;
+  createdAt: number;
+}
+
+/** Standard calendar event item stored in Firestore `calendarEvents/{id}`. */
 export interface CalendarEventItem {
   id: string;
   title: string;
+  /** Local wall-clock date (`YYYY-MM-DD`) for all-day, or `YYYY-MM-DDTHH:mm` for timed events. */
   start: string;
+  /** Optional local wall-clock inclusive end date (`YYYY-MM-DD`) or `YYYY-MM-DDTHH:mm`. */
   end?: string;
   allDay?: boolean;
   description?: string;
   location?: string;
+  /** Tag IDs / lowercase slugs referencing `calendarTags`. */
   tags?: string[];
-  color?: string;
+  /** Optional color key override; defaults to first matching tag's color. */
+  color?: CalendarColorKey | string;
+  /** Optional weekly / monthly / yearly recurrence rule. */
+  recurrence?: CalendarRecurrence;
+  /**
+   * Minutes before occurrence start to trigger an FCM phone reminder.
+   * `null` / `undefined` disables reminder. `0` = exact time, `15`, `60`, `1440` (1 day).
+   */
+  reminderMinutes?: number | null;
+  /** For all-day events with reminders: local HH:mm time on trigger day (default `'07:00'`). */
+  reminderTime?: string;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+/** Materialized single occurrence of a CalendarEventItem within a date window. */
+export interface CalendarOccurrence {
+  /** Unique key per occurrence: `${eventId}::${occurrenceDate}`. */
+  occurrenceKey: string;
+  /** Base event document ID in Firestore. */
+  eventId: string;
+  /** Base event reference. */
+  event: CalendarEventItem;
+  /** Local occurrence start date (`YYYY-MM-DD`). */
+  occurrenceDate: string;
+  /** Local inclusive occurrence end date (`YYYY-MM-DD`). */
+  endDate: string;
+  /** Local start time `HH:mm` for timed events, else `null`. */
+  startTime: string | null;
+  /** Local end time `HH:mm` for timed events, else `null`. */
+  endTime: string | null;
+  allDay: boolean;
+  isRecurring: boolean;
 }

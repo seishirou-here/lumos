@@ -18,9 +18,15 @@ Tracked subtasks for Papa & Lumi:
   - [x] `lib/push.ts` + 🔔 `NotificationButton` in header (enable / local test / disable, iOS Home Screen hint).
   - [x] Device tokens stored in owner-locked `pushTokens/{sha256(token)}`.
   - [x] Watcher `push.ts` (`sendPushToAllDevices`, stale-token pruning) + `npm run push:test`.
-- [ ] **Task 14.3: Validate on Papa's phone**
-  - [ ] `npm run deploy` (rules + hosting) → enable 🔔 on phone → local test → `npm run push:test` from laptop.
-- [ ] **Task 14.4 (Pending): Calendar improvements** — resume after UI fixes.
+- [x] **Task 14.3: Validate on Papa's phone**
+  - [x] `npm run deploy` (rules + hosting) → custom `sw.ts` deployed → `npm run push:test` verified.
+- [ ] **Task 14.4 (Active — v0.4): Apple-Style Calendar Upgrade + Timeline + FCM Reminders**
+  - [ ] Shared recurrence engine (`weekly`/`monthly`/`yearly` + `exdates`/`until`) & local timezone date helpers + unit tests.
+  - [ ] Firestore `calendarTags` & `reminderLogs` owner-locked rules + Manual Tag CRUD with 8 dual-theme swatches (`#kuliah` teal, `#event` amber, `#personal` violet).
+  - [ ] Desktop (macOS split-pane: Sidebar Mini-Month + Tag Checklist + Month/Week/Day + Right Inspector) & Mobile (iOS dot-grid + Day Agenda + Bottom Sheets) Event CRUD.
+  - [ ] Global & Per-Tag Timeline View with anti-clutter controls (recurring rollup tray, collapsed past, month accordions, horizon selector).
+  - [ ] FCM Calendar Reminder scheduler in `src/watcher` + idempotent `reminderLogs` + optional GitHub Actions fallback workflow + notification deep-link (`/?tab=calendar&event=<id>`).
+  - [ ] Build, Playwright Desktop & Mobile visual check (Sakura & Midori), deploy, and live phone reminder verification.
 
 ## Milestone v0.3 — Full Cloud Firestore + `#agy` Always-On Watcher
 - [x] **Task 13.1: Checkpoint & Architecture Docs Update**

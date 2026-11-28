@@ -18,6 +18,16 @@ service cloud.firestore {
       allow read, write: if isOwner();
     }
 
+    // Custom & default calendar category tags (CRUD by owner).
+    match /calendarTags/{tagId} {
+      allow read, write: if isOwner();
+    }
+
+    // Deduplication log for sent calendar reminders (idempotent across watcher & cron).
+    match /reminderLogs/{logId} {
+      allow read, write: if isOwner();
+    }
+
     // FCM Web Push tokens for the owner's devices (phone notifications & reminders).
     match /pushTokens/{tokenId} {
       allow read, write: if isOwner();

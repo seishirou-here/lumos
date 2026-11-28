@@ -75,12 +75,29 @@ Matches `MemoItem` in `src/shared/types.ts`:
 Matches `CalendarEventItem` in `src/shared/types.ts`:
 - `id`: string
 - `title`: string
-- `start`: string (ISO date/datetime)
-- `end?`: string
+- `start`: string (local wall-clock `YYYY-MM-DD` for all-day or `YYYY-MM-DDTHH:mm` for timed events)
+- `end?`: string (local inclusive end date or end datetime)
 - `allDay?`: boolean
 - `description?`: string
 - `location?`: string
-- `tags?`: string[] (`kuliah`, `event`, `personal`)
+- `tags?`: string[] (tag IDs/slugs referencing `calendarTags`)
+- `color?`: `CalendarColorKey` (optional per-event override; defaults to first tag's color)
+- `recurrence?`: `{ freq: 'none' | 'weekly' | 'monthly' | 'yearly', interval?, byWeekday?, until?, exdates? }`
+- `reminderMinutes?`: number | null (`0`, `15`, `60`, `1440`, etc.)
+- `reminderTime?`: string (HH:mm for all-day event reminders, default `'07:00'`)
+- `createdAt?` / `updatedAt?`: number
+
+### C. `calendarTags/{id}`
+Matches `CalendarTagItem` in `src/shared/types.ts` (owner-locked):
+- `id`: string (slug)
+- `name`: string (display name without `#`)
+- `color`: `'teal' | 'amber' | 'violet' | 'rose' | 'sky' | 'emerald' | 'coral' | 'slate'`
+- `sortOrder`: number
+- `createdAt`: number
+
+### D. `pushTokens/{sha256}` & `reminderLogs/{dedupId}`
+- `pushTokens`: FCM Web Push device tokens registered from Papa's phone/desktop PWA.
+- `reminderLogs`: Idempotent delivery log (`{ eventId, occurrenceDate, sentAt, sentBy }`) shared between the always-on laptop watcher (`src/watcher/src/reminders.ts`) and optional GitHub Actions fallback cron so reminders never double-fire.
 
 ---
 

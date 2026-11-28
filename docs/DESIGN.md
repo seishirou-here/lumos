@@ -274,3 +274,12 @@ at 60% line. Contains brand wordmark, theme toggle, and status pill.
   intentional and part of the identity.
 - **Don't** add decorative elements (illustrations, icons for aesthetics,
   gradient backgrounds). Texture comes from grain and glow only.
+
+## Calendar Extension (`v0.4` — Apple Calendar Aesthetic)
+
+- **Responsive Shell:** Memos stays focused at `max-w-xl` (576px); Calendar expands smoothly on desktop (`lg:max-w-6xl`, 1152px) into a 3-pane macOS Calendar workspace (Collapsible Left Sidebar with Mini-Month + Tag Checklist · Main Grid/Timeline · Right Inspector) while keeping an iOS split-stack layout on mobile (≥44px dot-indicator month grid + selected-day agenda cards + bottom sheets).
+- **Harmonious Calendar Tag Swatches (8 curated OLED-safe tokens):**
+  - Default `#kuliah` → **Jade/Teal** (`#2dd4bf`), `#event` → **Lumos Gold/Amber** (`#fbbf24`), `#personal` → **Wisteria/Violet** (`#a78bfa`).
+  - Extra custom swatches for manual Tag CRUD: `rose` (`#fb7185`), `sky` (`#38bdf8`), `emerald` (`#34d399`), `coral` (`#fb923c`), `slate` (`#94a3b8`).
+  - Applied with a restrained Apple Calendar formula: 3px left accent strip + 14% translucent tint + high-contrast `-300` label text. Interactive chrome (`+ Jadwal`, Today circle, active tab) stays strictly on `--lumos-accent`.
+- **Anti-Clutter Timeline (Global & Per-Tag):** Defaults to collapsing recurring series into a compact *"Berulang Aktif"* tray and folding past items behind a toggle, grouped by collapsible Month headers with a glowing *"Hari Ini"* anchor.
