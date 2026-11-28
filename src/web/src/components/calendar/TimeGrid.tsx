@@ -297,6 +297,7 @@ export function TimeGrid({
                     <button
                       key={occ.occurrenceKey}
                       type="button"
+                      title={`${occ.event.title} (${formatOccurrenceTime(occ)})`}
                       onClick={(e) => {
                         e.stopPropagation();
                         haptic(8);
@@ -317,18 +318,24 @@ export function TimeGrid({
                     >
                       <span className={cn('w-1 shrink-0', swatch.bar)} />
                       <div className="min-w-0 flex-1 px-1.5 py-1">
-                        <div className="flex items-center gap-1">
-                          <span className="truncate text-[11px] font-semibold leading-tight">
-                            {occ.event.title}
-                          </span>
-                          {occ.isRecurring && <Repeat className="h-2.5 w-2.5 shrink-0 opacity-75" />}
-                          {hasReminder && <Bell className="h-2.5 w-2.5 shrink-0 opacity-85" />}
-                        </div>
-                        {height >= 40 && (
-                          <p className="mt-0.5 truncate text-[10px] opacity-80 tabular-nums">
-                            {formatOccurrenceTime(occ)}
-                            {!isWeek && occ.event.location ? ` · ${occ.event.location}` : ''}
-                          </p>
+                        <p
+                          className={cn(
+                            'text-[11px] font-semibold leading-tight',
+                            height >= 56 ? 'line-clamp-2' : 'truncate',
+                          )}
+                        >
+                          {occ.event.title}
+                        </p>
+                        {height >= 42 && (
+                          <div className="mt-0.5 flex items-center gap-1 text-[10px] opacity-80 tabular-nums">
+                            <span className="truncate">
+                              {occ.startTime}
+                              {!isWeek && occ.endTime ? ` – ${occ.endTime}` : ''}
+                              {!isWeek && occ.event.location ? ` · ${occ.event.location}` : ''}
+                            </span>
+                            {occ.isRecurring && <Repeat className="h-2.5 w-2.5 shrink-0 opacity-75" />}
+                            {hasReminder && <Bell className="h-2.5 w-2.5 shrink-0 opacity-85" />}
+                          </div>
                         )}
                       </div>
                     </button>

@@ -80,7 +80,7 @@ export function CalendarSidebar({
   }, [events]);
 
   return (
-    <aside className="hidden w-64 shrink-0 flex-col gap-3.5 lg:flex">
+    <aside className="hidden w-56 shrink-0 flex-col gap-3.5 lg:flex xl:w-60">
       {/* Mini-Month Navigator */}
       <div className="rounded-2xl border border-lumos-line/70 bg-lumos-surface/80 p-3.5 shadow-panel backdrop-blur-xl">
         <div className="mb-2.5 flex items-center justify-between">

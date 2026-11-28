@@ -124,7 +124,7 @@ export function DesktopDayInspector({
     };
 
     return (
-      <aside className="hidden w-80 shrink-0 flex-col rounded-2xl border border-lumos-line/70 bg-lumos-surface/85 p-4 shadow-panel backdrop-blur-xl lg:flex">
+      <aside className="hidden w-72 shrink-0 flex-col rounded-2xl border border-lumos-line/70 bg-lumos-surface/85 p-4 shadow-panel backdrop-blur-xl lg:flex">
         <div className="mb-3 flex items-center justify-between border-b border-lumos-line/55 pb-3">
           <button
             type="button"
@@ -299,7 +299,7 @@ export function DesktopDayInspector({
 
   // Default: Selected Day Summary
   return (
-    <aside className="hidden w-80 shrink-0 flex-col rounded-2xl border border-lumos-line/70 bg-lumos-surface/85 p-4 shadow-panel backdrop-blur-xl lg:flex">
+    <aside className="hidden w-72 shrink-0 flex-col rounded-2xl border border-lumos-line/70 bg-lumos-surface/85 p-4 shadow-panel backdrop-blur-xl lg:flex">
       <div className="mb-3 flex items-start justify-between gap-2 border-b border-lumos-line/55 pb-3">
         <div>
           <h3 className="text-sm font-semibold text-zinc-100">

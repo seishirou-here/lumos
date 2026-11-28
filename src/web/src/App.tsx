@@ -192,7 +192,7 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
       <div
         className={cn(
           'relative z-10 mx-auto flex min-h-dvh w-full flex-col px-4 transition-[max-width] duration-300 sm:px-6',
-          activeTab === 'calendar' ? 'max-w-xl lg:max-w-6xl' : 'max-w-xl',
+          activeTab === 'calendar' ? 'max-w-xl lg:max-w-[1380px]' : 'max-w-xl',
         )}
       >
         <Header

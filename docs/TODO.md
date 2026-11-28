@@ -20,13 +20,13 @@ Tracked subtasks for Papa & Lumi:
   - [x] Watcher `push.ts` (`sendPushToAllDevices`, stale-token pruning) + `npm run push:test`.
 - [x] **Task 14.3: Validate on Papa's phone**
   - [x] `npm run deploy` (rules + hosting) → custom `sw.ts` deployed → `npm run push:test` verified.
-- [ ] **Task 14.4 (Active — v0.4): Apple-Style Calendar Upgrade + Timeline + FCM Reminders**
-  - [ ] Shared recurrence engine (`weekly`/`monthly`/`yearly` + `exdates`/`until`) & local timezone date helpers + unit tests.
-  - [ ] Firestore `calendarTags` & `reminderLogs` owner-locked rules + Manual Tag CRUD with 8 dual-theme swatches (`#kuliah` teal, `#event` amber, `#personal` violet).
-  - [ ] Desktop (macOS split-pane: Sidebar Mini-Month + Tag Checklist + Month/Week/Day + Right Inspector) & Mobile (iOS dot-grid + Day Agenda + Bottom Sheets) Event CRUD.
-  - [ ] Global & Per-Tag Timeline View with anti-clutter controls (recurring rollup tray, collapsed past, month accordions, horizon selector).
-  - [ ] FCM Calendar Reminder scheduler in `src/watcher` + idempotent `reminderLogs` + optional GitHub Actions fallback workflow + notification deep-link (`/?tab=calendar&event=<id>`).
-  - [ ] Build, Playwright Desktop & Mobile visual check (Sakura & Midori), deploy, and live phone reminder verification.
+- [x] **Task 14.4 (v0.4): Apple-Style Calendar Upgrade + Timeline + FCM Reminders**
+  - [x] Shared recurrence engine (`weekly`/`monthly`/`yearly` + `exdates`/`until`) & local timezone date helpers + 7 unit tests (`npm test`).
+  - [x] Firestore `calendarTags` & `reminderLogs` owner-locked rules + Manual Tag CRUD with 8 dual-theme swatches (`#kuliah` teal, `#event` amber, `#personal` violet) + 1-click annual RI holidays preset.
+  - [x] Desktop (macOS split-pane: Sidebar Mini-Month + Tag Checklist + Month/Week/Day + Right Inspector) & Mobile (iOS dot-grid + Day Agenda + Agenda + Bottom Sheets) Event CRUD.
+  - [x] Global & Per-Tag Timeline View with anti-clutter controls (`Ringkas Rutin`, collapsed past, month accordions, horizon selector, `Grup Tag` & `Padat/Detail`).
+  - [x] FCM Calendar Reminder scheduler in `src/watcher` + atomic `reminderLogs` dedup + optional GitHub Actions fallback workflow + notification deep-link (`/?tab=calendar&event=<id>`).
+  - [x] Build, Playwright Desktop & Mobile visual check (Sakura & Midori), deploy rules & hosting, and live calendar push test.
 
 ## Milestone v0.3 — Full Cloud Firestore + `#agy` Always-On Watcher
 - [x] **Task 13.1: Checkpoint & Architecture Docs Update**

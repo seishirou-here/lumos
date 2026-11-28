@@ -139,6 +139,7 @@ export function MonthGrid({
                       <button
                         key={occ.occurrenceKey}
                         type="button"
+                        title={`${!occ.allDay && occ.startTime ? `${occ.startTime} · ` : ''}${occ.event.title}`}
                         onClick={(e) => {
                           e.stopPropagation();
                           haptic(6);
@@ -146,23 +147,20 @@ export function MonthGrid({
                           onSelectOccurrence(occ);
                         }}
                         className={cn(
-                          'flex w-full items-center gap-1.5 overflow-hidden rounded-md border px-1.5 py-0.5 text-left text-[11px] leading-tight transition-transform hover:brightness-110 active:scale-[0.98]',
+                          'flex w-full items-center gap-1 overflow-hidden rounded-md border px-1.5 py-0.5 text-left text-[11px] leading-tight transition-transform hover:brightness-110 active:scale-[0.98]',
                           swatch.pillBg,
                           swatch.pillBorder,
                           swatch.pillText,
                         )}
                       >
                         <span className={cn('h-3 w-0.5 shrink-0 rounded-full', swatch.bar)} />
-                        {!occ.allDay && occ.startTime && (
-                          <span className="shrink-0 text-[10px] font-semibold opacity-80 tabular-nums">
-                            {occ.startTime}
-                          </span>
-                        )}
                         <span className="min-w-0 flex-1 truncate font-medium">
                           {occ.event.title}
                         </span>
-                        {occ.isRecurring && (
-                          <Repeat className="h-2.5 w-2.5 shrink-0 opacity-70" aria-hidden="true" />
+                        {!occ.allDay && occ.startTime && (
+                          <span className="hidden shrink-0 text-[9.5px] opacity-75 tabular-nums xl:inline">
+                            {occ.startTime}
+                          </span>
                         )}
                       </button>
                     );
