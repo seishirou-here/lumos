@@ -121,9 +121,10 @@ async function main(): Promise<void> {
   if (command === 'test-push') {
     const custom = args.slice(1).join(' ').trim();
     const result = await sendPushToAllDevices({
-      title: 'Lumos · Tes notifikasi dari laptop',
-      body: custom || 'Push FCM berhasil sampai ke HP. Siap dipakai buat reminder 🔔',
-      tag: 'lumos-test',
+      title: 'Lumos · Priority Push dari Laptop',
+      body: custom || 'Notifikasi prioritas tinggi berhasil masuk ke HP! Siap dipakai buat reminder 🔔',
+      tag: 'lumos-push-test',
+      priority: 'high',
     });
 
     if (result.total === 0) {

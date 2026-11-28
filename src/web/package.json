@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit --incremental false -p tsconfig.json && vite build --configLoader runner",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit --incremental false -p tsconfig.json && tsc --noEmit --incremental false -p tsconfig.node.json"
+    "typecheck": "tsc --noEmit --incremental false -p tsconfig.json && tsc --noEmit --incremental false -p tsconfig.node.json && tsc --noEmit --incremental false -p tsconfig.sw.json"
   },
   "dependencies": {
     "@fullcalendar/react": "^7.1.5",

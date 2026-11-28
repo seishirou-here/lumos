@@ -14,7 +14,7 @@ Tracked subtasks for Papa & Lumi:
   - [x] Memo status tabs (Aktif/Selesai/Semua/Arsip/Sampah) → horizontally scrollable chips, 40px (`min-h-10`), 13px labels + count badges.
   - [x] Tag Tracker chips & "Reset filter" bumped to 36px (`min-h-9`).
 - [x] **Task 14.2: Phone Notifications Foundation (FCM Web Push, Spark free)**
-  - [x] `public/push-sw.js` imported into the Workbox SW (`push` + `notificationclick`).
+  - [x] Custom `src/sw.ts` via `injectManifest` (synchronous top-level `push` + `notificationclick` with high-priority options).
   - [x] `lib/push.ts` + 🔔 `NotificationButton` in header (enable / local test / disable, iOS Home Screen hint).
   - [x] Device tokens stored in owner-locked `pushTokens/{sha256(token)}`.
   - [x] Watcher `push.ts` (`sendPushToAllDevices`, stale-token pruning) + `npm run push:test`.

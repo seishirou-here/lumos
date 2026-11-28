@@ -5,7 +5,7 @@ import { getFirestoreDb } from './firebase.js';
 /**
  * Send phone notifications through Firebase Cloud Messaging (free on Spark).
  * Device tokens are written by the PWA into `pushTokens/{sha256(token)}`.
- * Messages are data-only; `src/web/public/push-sw.js` renders them.
+ * Messages are data-only; `src/web/src/sw.ts` renders them synchronously.
  */
 
 const PUSH_TOKENS_COLLECTION = 'pushTokens';
@@ -24,6 +24,8 @@ export interface PushPayload {
   url?: string;
   /** Same tag replaces the previous notification instead of stacking. */
   tag?: string;
+  /** Delivery & presentation urgency (default `high` for reminders & alerts). */
+  priority?: 'high' | 'normal';
 }
 
 export interface PushResult {
@@ -45,18 +47,23 @@ export async function sendPushToAllDevices(payload: PushPayload): Promise<PushRe
   const result: PushResult = { total: devices.length, sent: 0, failed: 0, pruned: 0, errors: [] };
   if (devices.length === 0) return result;
 
+  const priority = payload.priority ?? 'high';
   const data: Record<string, string> = {
     title: payload.title,
     body: payload.body,
     url: payload.url ?? '/',
+    priority,
   };
   if (payload.tag) data.tag = payload.tag;
 
   const response = await getMessaging().sendEachForMulticast({
     tokens: devices.map((d) => d.token),
     data,
+    android: {
+      priority,
+    },
     webpush: {
-      headers: { Urgency: 'high', TTL: String(ONE_DAY_SECONDS) },
+      headers: { Urgency: priority, TTL: String(ONE_DAY_SECONDS) },
     },
   });
 

@@ -185,14 +185,19 @@ export async function disablePush(): Promise<void> {
   localStorage.removeItem(TOKEN_ID_STORAGE_KEY);
 }
 
-/** Show a notification straight from the service worker (no server round-trip). */
+/** Show a high-priority notification straight from the service worker (no server round-trip). */
 export async function showLocalTestNotification(): Promise<void> {
   const registration = await getServiceWorker();
-  await registration.showNotification('Lumos · Tes notifikasi', {
+  const options: NotificationOptions & { vibrate?: number[]; renotify?: boolean } = {
     body: 'Notifikasi HP sudah siap dipakai buat reminder 🔔',
     icon: '/icon.svg',
     badge: '/favicon.svg',
-    tag: 'lumos-test',
+    tag: 'lumos-local-test',
+    renotify: true,
+    requireInteraction: true,
+    silent: false,
+    vibrate: [200, 100, 200, 100, 200],
     data: { url: '/' },
-  });
+  };
+  await registration.showNotification('Lumos · Tes notifikasi', options);
 }
