@@ -1,6 +1,6 @@
 {
   "name": "@lumos/watcher",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Always-on Windows watcher and AGY inbox CLI for Project Lumos #agy memos.",
   "type": "module",

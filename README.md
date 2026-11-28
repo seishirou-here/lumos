@@ -12,7 +12,8 @@
 - **Offline-First Cloud Sync:** Powered by Cloud Firestore persistent IndexedDB cache — write memos and schedule events even in airplane mode, then sync seamlessly on reconnect.
 - **Dual OLED Dark Themes:** Switch smoothly between **Kuro Sakura** 🌸 (`#fb7185`) and **Kuro Midori** 🌿 (`#34d399`) on a deep `#09090b` canvas with tactile micro-interactions.
 - **Memos, Checklists & Tag Tracker:** Inline `#hashtag` extraction, completion checklists, Archive, and a 30-day soft-delete Trash bin.
-- **Cloud Calendar (`FullCalendar`):** Month, Week, and Agenda views with category filters (`#kuliah`, `#event`, `#personal`), synced in real time across devices.
+- **Apple-Style Cloud Calendar & Anti-Clutter Timeline:** Dedicated Desktop 3-pane workspace (Mini-Month, Tag Checklist, Month/Week/Day grid, Inspector) and Mobile split-stack view (dot-grid + selected-day agenda + bottom sheets), supporting weekly/monthly/yearly recurring schedules, manual Tag CRUD with 8 dual-theme swatches, and Global/Per-Tag Timeline views.
+- **FCM Phone Reminders (`$0` Spark Free):** Per-event push notifications with deep-linking directly to the event, driven by the laptop watcher with atomic Firestore deduplication (`reminderLogs`) and an optional GitHub Actions 15-minute fallback cron.
 - **`#agy` Human-in-the-Middle Inbox (`$0` Extra API Cost):**
   - Tag any memo with `#agy` from your phone (even when your laptop is off).
   - When your laptop wakes up, the lightweight always-on **Windows Watcher** (`src/watcher`) pops a native **Windows Toast Notification** — with automatic reconnect after sleep/wake!
@@ -88,6 +89,12 @@ lumos/
 ├── firestore.rules.example
 └── .firebaserc.example
 ```
+
+---
+
+## 📝 Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for the complete version history (`v0.1.0` → `v0.4.0`).
 
 ---
 

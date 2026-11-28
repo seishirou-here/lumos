@@ -1,6 +1,6 @@
 {
   "name": "lumos",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Project Lumos - Full-cloud offline-first memos, calendar, and #agy inbox.",
   "type": "module",
