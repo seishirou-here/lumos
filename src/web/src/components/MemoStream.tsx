@@ -1,4 +1,4 @@
-import { Archive, CheckCircle2, Filter, Sparkles, Tag, Trash2, X } from 'lucide-react';
+import { Archive, CheckCircle2, ChevronDown, Filter, Sparkles, Tag, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import type { MemoItem } from '@shared/types';
@@ -100,6 +100,7 @@ export function MemoStream({
   onPermanentDelete,
 }: MemoStreamProps) {
   const [tab, setTab] = useState<StreamTab>('active');
+  const [tagsExpanded, setTagsExpanded] = useState(false);
 
   // Compute tag tracker metrics directly from current non-deleted, non-archived memos
   const tagStats = useMemo(() => {
@@ -192,14 +193,37 @@ export function MemoStream({
 
   return (
     <section aria-labelledby="stream-heading" className="pb-8">
-      {/* Tag Tracker Bar (Hidden in Trash tab) */}
+      {/* Collapsible Tag Tracker Bar (Hidden in Trash tab) */}
       {tab !== 'trash' && tagStats.length > 0 && (
-        <div className="mb-4 rounded-2xl border border-lumos-line/60 bg-lumos-surface/50 p-3 backdrop-blur-sm">
-          <div className="mb-2 flex items-center justify-between text-[11px] font-semibold text-zinc-400">
-            <span className="flex items-center gap-1.5 uppercase tracking-wider">
-              <Tag className="h-3 w-3 text-lumos-accent" />
-              Tag Tracker
-            </span>
+        <div className="mb-4 rounded-2xl border border-lumos-line/60 bg-lumos-surface/50 p-2.5 backdrop-blur-sm">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              aria-expanded={tagsExpanded}
+              onClick={() => {
+                haptic(6);
+                setTagsExpanded((v) => !v);
+              }}
+              className="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-xl px-2 text-left text-[11px] font-semibold text-zinc-300 transition-colors hover:bg-lumos-elevated/60"
+            >
+              <Tag className="h-3.5 w-3.5 shrink-0 text-lumos-accent" />
+              <span className="uppercase tracking-wider text-zinc-400">Tag Tracker</span>
+              <span className="rounded-full bg-zinc-800/90 px-1.5 py-0.5 text-[10px] tabular-nums text-zinc-400">
+                {tagStats.length}
+              </span>
+              {selectedTag && !tagsExpanded && (
+                <span className="truncate rounded-md border border-lumos-accent/35 bg-lumos-accent/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-lumos-accent">
+                  #{selectedTag}
+                </span>
+              )}
+              <ChevronDown
+                className={cn(
+                  'ml-auto h-4 w-4 shrink-0 text-zinc-500 transition-transform duration-150',
+                  tagsExpanded && 'rotate-180',
+                )}
+              />
+            </button>
+
             {selectedTag && (
               <button
                 type="button"
@@ -207,47 +231,49 @@ export function MemoStream({
                   haptic(8);
                   onSelectTag?.(undefined);
                 }}
-                className="-my-2 -mr-2 flex min-h-9 items-center gap-1 px-2 text-xs font-medium text-lumos-accent hover:underline"
+                className="flex min-h-9 shrink-0 items-center gap-1 rounded-xl px-2.5 text-xs font-medium text-lumos-accent hover:bg-lumos-accent/10"
               >
-                Reset filter
+                Reset
                 <X className="h-3 w-3" />
               </button>
             )}
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
-            {tagStats.map((stat) => {
-              const isSelected = selectedTag === stat.tag;
-              const allDone = stat.total > 0 && stat.completed === stat.total;
-              return (
-                <button
-                  type="button"
-                  key={stat.tag}
-                  onClick={() => handleTagClick(stat.tag)}
-                  className={cn(
-                    'group flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium transition-all duration-150 active:scale-95',
-                    isSelected
-                      ? 'border-lumos-accent bg-lumos-accent/20 text-lumos-accent shadow-sm shadow-lumos-accent/20 ring-1 ring-lumos-accent/30'
-                      : 'border-lumos-line/70 bg-lumos-surface/80 text-zinc-300 hover:border-lumos-line-strong hover:bg-lumos-elevated hover:text-zinc-100',
-                  )}
-                >
-                  <span>#{stat.tag}</span>
-                  <span
+          {tagsExpanded && (
+            <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-lumos-line/50 pt-2.5 animate-fade-in">
+              {tagStats.map((stat) => {
+                const isSelected = selectedTag === stat.tag;
+                const allDone = stat.total > 0 && stat.completed === stat.total;
+                return (
+                  <button
+                    type="button"
+                    key={stat.tag}
+                    onClick={() => handleTagClick(stat.tag)}
                     className={cn(
-                      'rounded-md px-1 py-0.2 text-[10px] tabular-nums font-semibold',
+                      'group flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium transition-all duration-150 active:scale-95',
                       isSelected
-                        ? 'bg-lumos-accent/30 text-lumos-accent'
-                        : allDone
-                          ? 'bg-emerald-500/15 text-emerald-400'
-                          : 'bg-zinc-800 text-zinc-400',
+                        ? 'border-lumos-accent bg-lumos-accent/20 text-lumos-accent shadow-sm shadow-lumos-accent/20 ring-1 ring-lumos-accent/30'
+                        : 'border-lumos-line/70 bg-lumos-surface/80 text-zinc-300 hover:border-lumos-line-strong hover:bg-lumos-elevated hover:text-zinc-100',
                     )}
                   >
-                    {stat.completed}/{stat.total}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                    <span>#{stat.tag}</span>
+                    <span
+                      className={cn(
+                        'rounded-md px-1 py-0.2 text-[10px] tabular-nums font-semibold',
+                        isSelected
+                          ? 'bg-lumos-accent/30 text-lumos-accent'
+                          : allDone
+                            ? 'bg-emerald-500/15 text-emerald-400'
+                            : 'bg-zinc-800 text-zinc-400',
+                      )}
+                    >
+                      {stat.completed}/{stat.total}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

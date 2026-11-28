@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.4.1] — 2026-11-28
+
+### Added
+- **Inline Memo Editing (`MemoCard.tsx`, `firestoreMemos.ts`):** Edit saved memos directly in-place (`Pencil` button, `Ctrl/Cmd + Enter` save, `Escape` cancel, `· diedit` indicator) with automatic `#tag` & `#agy` status synchronization.
+- **Long Memo Read-More Truncation:** Memos over 400 characters collapse cleanly around ~350 characters on word/line boundaries with a `"Baca selengkapnya"` / `"Tampilkan lebih sedikit"` toggle while keeping bottom `#tags` visible as clickable chips.
+
+### Changed
+- **Collapsible Tags & Timeline Controls:** Made Memos Tag Tracker, Calendar Tag filters (Mobile drawer + Desktop sidebar compact dot summary), and Timeline Scope & Options (`1 Bln / Semester / 1 Tahun`, `Ringkas Rutin`, `Kronologis / Grup Tag`, `Padat / Detail`, *Jadwal Rutin Aktif*) collapsible by default for a cleaner, calmer layout.
+
+---
+
 ## [0.4.0] — 2026-11-28
 
 ### Added

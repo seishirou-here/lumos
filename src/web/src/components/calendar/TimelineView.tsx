@@ -12,6 +12,7 @@ import {
   Repeat,
   Rows3,
   Settings2,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
@@ -104,7 +105,9 @@ export function TimelineView({
   const [showPast, setShowPast] = useState(false);
   const [globalGrouping, setGlobalGrouping] = useState<GlobalGrouping>('chronological');
   const [density, setDensity] = useState<RowDensity>('comfortable');
-  const [recurringTrayOpen, setRecurringTrayOpen] = useState(true);
+  const [tagsDrawerOpen, setTagsDrawerOpen] = useState(false);
+  const [optionsDrawerOpen, setOptionsDrawerOpen] = useState(false);
+  const [recurringTrayOpen, setRecurringTrayOpen] = useState(false);
   const [collapsedMonths, setCollapsedMonths] = useState<Set<string>>(() => new Set());
   const [collapsedTagLanes, setCollapsedTagLanes] = useState<Set<string>>(() => new Set());
 
@@ -423,173 +426,268 @@ export function TimelineView({
     );
   };
 
+  const horizonLabel =
+    horizon === '1m' ? '1 Bln' : horizon === '4m' ? 'Semester' : '1 Tahun';
+  const optionsSummaryParts = [
+    horizonLabel,
+    rollupRecurring ? 'Ringkas Rutin' : 'Semua Rutin',
+    scope === 'global'
+      ? globalGrouping === 'by-tag'
+        ? 'Grup Tag'
+        : 'Kronologis'
+      : null,
+    density === 'compact' ? 'Padat' : 'Detail',
+  ].filter(Boolean);
+
   return (
     <div className="flex flex-col gap-3.5">
-      {/* ── SCOPE SWITCHER (Global vs Per-Tag) & ANTI-CLUTTER CONTROLS ── */}
-      <div className="rounded-2xl border border-lumos-line/70 bg-lumos-surface/85 p-3.5 shadow-panel backdrop-blur-xl space-y-3">
-        {/* Row 1: Horizontal Scope Pills (`Global`, `#kuliah`, `#event`, `#personal`, custom...) */}
-        <div className="scrollbar-none -mx-1 flex snap-x items-center gap-1.5 overflow-x-auto px-1 pb-0.5">
+      {/* ── COLLAPSIBLE TIMELINE TAGS & OPTIONS BAR ───────────────────── */}
+      <div className="rounded-2xl border border-lumos-line/70 bg-lumos-surface/85 p-2.5 shadow-panel backdrop-blur-xl">
+        {/* Compact Single-Row Collapsible Triggers */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Collapsible Scope / Tags Trigger */}
           <button
             type="button"
+            aria-expanded={tagsDrawerOpen}
             onClick={() => {
               haptic(6);
-              setScope('global');
+              setTagsDrawerOpen((v) => !v);
             }}
             className={cn(
-              'flex min-h-9 shrink-0 snap-start items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-all active:scale-95',
-              scope === 'global'
-                ? 'border-lumos-accent/50 bg-lumos-accent/15 text-lumos-accent shadow-sm'
-                : 'border-lumos-line bg-lumos-elevated/60 text-zinc-300 hover:text-zinc-100',
+              'flex min-h-10 items-center gap-2 rounded-xl border px-3 text-xs font-semibold transition-all active:scale-[0.98]',
+              activeScopeTag && activeScopeSwatch
+                ? activeScopeSwatch.chipActive
+                : tagsDrawerOpen
+                  ? 'border-lumos-accent/50 bg-lumos-accent/15 text-lumos-accent'
+                  : 'border-lumos-line bg-lumos-elevated/60 text-zinc-200 hover:border-lumos-line-strong',
             )}
           >
-            <Globe2 className="h-3.5 w-3.5" />
-            <span>Global</span>
-            <span className="rounded-full bg-black/25 px-1.5 text-[10px] tabular-nums">
-              {events.length}
-            </span>
+            {activeScopeTag && activeScopeSwatch ? (
+              <>
+                <span className={cn('h-2 w-2 rounded-full', activeScopeSwatch.dot)} />
+                <span>#{activeScopeTag.name}</span>
+              </>
+            ) : (
+              <>
+                <Globe2 className="h-3.5 w-3.5 text-lumos-accent" />
+                <span>Global</span>
+                <span className="rounded-full bg-black/25 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-zinc-400">
+                  {tags.length} tag
+                </span>
+              </>
+            )}
+            <ChevronDown
+              className={cn(
+                'h-3.5 w-3.5 opacity-75 transition-transform duration-150',
+                tagsDrawerOpen && 'rotate-180',
+              )}
+            />
           </button>
 
-          {tags.map((tag) => {
-            const sw = getSwatch(tag.color);
-            const active = scope === tag.id;
-            const count = tagEventCounts.get(tag.id) ?? 0;
-            return (
+          {/* Collapsible Timeline Options Trigger (Rentang, Ringkas Rutin, Kronologis, Detail) */}
+          <button
+            type="button"
+            aria-expanded={optionsDrawerOpen}
+            onClick={() => {
+              haptic(6);
+              setOptionsDrawerOpen((v) => !v);
+            }}
+            className={cn(
+              'flex min-h-10 min-w-0 items-center gap-2 rounded-xl border px-3 text-xs font-medium transition-all active:scale-[0.98]',
+              optionsDrawerOpen
+                ? 'border-lumos-accent/45 bg-lumos-accent/15 text-lumos-accent'
+                : 'border-lumos-line bg-lumos-elevated/60 text-zinc-300 hover:border-lumos-line-strong hover:text-zinc-100',
+            )}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-lumos-accent" />
+            <span className="truncate text-[11.5px] sm:hidden">
+              {horizonLabel} · Opsi
+            </span>
+            <span className="hidden truncate text-[11.5px] sm:inline">
+              {optionsSummaryParts.join(' · ')}
+            </span>
+            <ChevronDown
+              className={cn(
+                'h-3.5 w-3.5 shrink-0 opacity-75 transition-transform duration-150',
+                optionsDrawerOpen && 'rotate-180',
+              )}
+            />
+          </button>
+        </div>
+
+        {/* Collapsible Drawer 1: Tag Scope Selector */}
+        {tagsDrawerOpen && (
+          <div className="mt-2.5 border-t border-lumos-line/55 pt-2.5 animate-fade-in">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
-                key={tag.id}
                 type="button"
                 onClick={() => {
                   haptic(6);
-                  setScope(active ? 'global' : tag.id);
+                  setScope('global');
+                  setTagsDrawerOpen(false);
                 }}
                 className={cn(
-                  'flex min-h-9 shrink-0 snap-start items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-all active:scale-95',
-                  active
-                    ? sw.chipActive
-                    : 'border-lumos-line bg-lumos-elevated/50 text-zinc-300 hover:text-zinc-100',
+                  'flex min-h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-all active:scale-95',
+                  scope === 'global'
+                    ? 'border-lumos-accent/50 bg-lumos-accent/15 text-lumos-accent shadow-sm'
+                    : 'border-lumos-line bg-lumos-elevated/60 text-zinc-300 hover:text-zinc-100',
                 )}
               >
-                <span className={cn('h-2 w-2 rounded-full', sw.dot)} />
-                <span>#{tag.name}</span>
-                <span className="rounded-full bg-black/20 px-1.5 text-[10px] tabular-nums opacity-80">
-                  {count}
+                <Globe2 className="h-3.5 w-3.5" />
+                <span>Global</span>
+                <span className="rounded-full bg-black/25 px-1.5 text-[10px] tabular-nums">
+                  {events.length}
                 </span>
               </button>
-            );
-          })}
 
-          {onOpenTagManager && (
-            <button
-              type="button"
-              onClick={() => {
-                haptic(8);
-                onOpenTagManager();
-              }}
-              className="flex min-h-9 shrink-0 snap-start items-center gap-1 rounded-full border border-dashed border-lumos-line-strong px-3 text-xs font-medium text-zinc-400 hover:border-lumos-accent/40 hover:text-zinc-200 active:scale-95"
-            >
-              <Settings2 className="h-3.5 w-3.5 text-lumos-accent" />
-              <span>Tag</span>
-            </button>
-          )}
-        </div>
+              {tags.map((tag) => {
+                const sw = getSwatch(tag.color);
+                const active = scope === tag.id;
+                const count = tagEventCounts.get(tag.id) ?? 0;
+                return (
+                  <button
+                    key={tag.id}
+                    type="button"
+                    onClick={() => {
+                      haptic(6);
+                      setScope(active ? 'global' : tag.id);
+                      setTagsDrawerOpen(false);
+                    }}
+                    className={cn(
+                      'flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-all active:scale-95',
+                      active
+                        ? sw.chipActive
+                        : 'border-lumos-line bg-lumos-elevated/50 text-zinc-300 hover:text-zinc-100',
+                    )}
+                  >
+                    <span className={cn('h-2 w-2 rounded-full', sw.dot)} />
+                    <span>#{tag.name}</span>
+                    <span className="rounded-full bg-black/20 px-1.5 text-[10px] tabular-nums opacity-80">
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
 
-        {/* Row 2: Anti-Clutter Control Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-lumos-line/50 pt-2.5">
-          {/* Horizon Selector */}
-          <div className="flex items-center gap-1 rounded-xl border border-lumos-line bg-lumos-elevated/60 p-0.5 text-[11px]">
-            {(
-              [
-                { id: '1m', label: '1 Bln' },
-                { id: '4m', label: 'Semester' },
-                { id: '1y', label: '1 Tahun' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => {
-                  haptic(6);
-                  setHorizon(opt.id);
-                }}
-                className={cn(
-                  'min-h-8 rounded-lg px-2.5 font-medium transition-colors',
-                  horizon === opt.id
-                    ? 'bg-lumos-accent/20 text-lumos-accent'
-                    : 'text-zinc-400 hover:text-zinc-200',
-                )}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Right Anti-Clutter Toggles */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {/* Rollup Frequent Recurring Toggle */}
-            <button
-              type="button"
-              onClick={() => {
-                haptic(6);
-                setRollupRecurring((v) => !v);
-              }}
-              title="Ringkas jadwal mingguan & bulanan ke panel khusus agar timeline tidak penuh"
-              className={cn(
-                'flex min-h-9 items-center gap-1.5 rounded-xl border px-2.5 text-[11px] font-medium transition-colors active:scale-95',
-                rollupRecurring
-                  ? 'border-lumos-accent/40 bg-lumos-accent/15 text-lumos-accent'
-                  : 'border-lumos-line bg-lumos-elevated/60 text-zinc-400 hover:text-zinc-200',
+              {onOpenTagManager && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic(8);
+                    setTagsDrawerOpen(false);
+                    onOpenTagManager();
+                  }}
+                  className="flex min-h-9 items-center gap-1 rounded-full border border-dashed border-lumos-line-strong px-3 text-xs font-medium text-zinc-400 hover:border-lumos-accent/40 hover:text-zinc-200 active:scale-95"
+                >
+                  <Settings2 className="h-3.5 w-3.5 text-lumos-accent" />
+                  <span>Kelola Tag</span>
+                </button>
               )}
-            >
-              <Repeat className="h-3.5 w-3.5" />
-              <span>Ringkas Rutin</span>
-            </button>
-
-            {/* Global Mode: Chronological vs Grouped by Tag */}
-            {scope === 'global' && (
-              <button
-                type="button"
-                onClick={() => {
-                  haptic(6);
-                  setGlobalGrouping((g) =>
-                    g === 'chronological' ? 'by-tag' : 'chronological',
-                  );
-                }}
-                title="Ganti tampilan Global: kronologis atau dikelompokkan per tag"
-                className={cn(
-                  'flex min-h-9 items-center gap-1.5 rounded-xl border px-2.5 text-[11px] font-medium transition-colors active:scale-95',
-                  globalGrouping === 'by-tag'
-                    ? 'border-lumos-accent/40 bg-lumos-accent/15 text-lumos-accent'
-                    : 'border-lumos-line bg-lumos-elevated/60 text-zinc-400 hover:text-zinc-200',
-                )}
-              >
-                {globalGrouping === 'by-tag' ? (
-                  <Layers className="h-3.5 w-3.5" />
-                ) : (
-                  <ListTree className="h-3.5 w-3.5" />
-                )}
-                <span>{globalGrouping === 'by-tag' ? 'Grup Tag' : 'Kronologis'}</span>
-              </button>
-            )}
-
-            {/* Compact vs Detailed Density Toggle */}
-            <button
-              type="button"
-              onClick={() => {
-                haptic(6);
-                setDensity((d) => (d === 'comfortable' ? 'compact' : 'comfortable'));
-              }}
-              title="Ubah kepadatan baris timeline"
-              className={cn(
-                'flex min-h-9 items-center gap-1.5 rounded-xl border px-2.5 text-[11px] font-medium transition-colors active:scale-95',
-                density === 'compact'
-                  ? 'border-lumos-accent/40 bg-lumos-accent/15 text-lumos-accent'
-                  : 'border-lumos-line bg-lumos-elevated/60 text-zinc-400 hover:text-zinc-200',
-              )}
-            >
-              <Rows3 className="h-3.5 w-3.5" />
-              <span>{density === 'compact' ? 'Padat' : 'Detail'}</span>
-            </button>
+            </div>
           </div>
-        </div>
+        )}
+
+        {/* Collapsible Drawer 2: Timeline Display Options */}
+        {optionsDrawerOpen && (
+          <div className="mt-2.5 space-y-2.5 border-t border-lumos-line/55 pt-2.5 animate-fade-in">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-zinc-400">Rentang Waktu</span>
+              <div className="flex items-center gap-1 rounded-xl border border-lumos-line bg-lumos-elevated/60 p-0.5 text-[11px]">
+                {(
+                  [
+                    { id: '1m', label: '1 Bln' },
+                    { id: '4m', label: 'Semester' },
+                    { id: '1y', label: '1 Tahun' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      haptic(6);
+                      setHorizon(opt.id);
+                    }}
+                    className={cn(
+                      'min-h-8 rounded-lg px-3 font-medium transition-colors',
+                      horizon === opt.id
+                        ? 'bg-lumos-accent/20 text-lumos-accent'
+                        : 'text-zinc-400 hover:text-zinc-200',
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-zinc-400">Tampilan</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic(6);
+                    setRollupRecurring((v) => !v);
+                  }}
+                  title="Ringkas jadwal mingguan & bulanan ke panel khusus agar timeline tidak penuh"
+                  className={cn(
+                    'flex min-h-9 items-center gap-1.5 rounded-xl border px-2.5 text-[11px] font-medium transition-colors active:scale-95',
+                    rollupRecurring
+                      ? 'border-lumos-accent/40 bg-lumos-accent/15 text-lumos-accent'
+                      : 'border-lumos-line bg-lumos-elevated/60 text-zinc-400 hover:text-zinc-200',
+                  )}
+                >
+                  <Repeat className="h-3.5 w-3.5" />
+                  <span>Ringkas Rutin</span>
+                </button>
+
+                {scope === 'global' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      haptic(6);
+                      setGlobalGrouping((g) =>
+                        g === 'chronological' ? 'by-tag' : 'chronological',
+                      );
+                    }}
+                    title="Ganti tampilan Global: kronologis atau dikelompokkan per tag"
+                    className={cn(
+                      'flex min-h-9 items-center gap-1.5 rounded-xl border px-2.5 text-[11px] font-medium transition-colors active:scale-95',
+                      globalGrouping === 'by-tag'
+                        ? 'border-lumos-accent/40 bg-lumos-accent/15 text-lumos-accent'
+                        : 'border-lumos-line bg-lumos-elevated/60 text-zinc-400 hover:text-zinc-200',
+                    )}
+                  >
+                    {globalGrouping === 'by-tag' ? (
+                      <Layers className="h-3.5 w-3.5" />
+                    ) : (
+                      <ListTree className="h-3.5 w-3.5" />
+                    )}
+                    <span>{globalGrouping === 'by-tag' ? 'Grup Tag' : 'Kronologis'}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic(6);
+                    setDensity((d) => (d === 'comfortable' ? 'compact' : 'comfortable'));
+                  }}
+                  title="Ubah kepadatan baris timeline"
+                  className={cn(
+                    'flex min-h-9 items-center gap-1.5 rounded-xl border px-2.5 text-[11px] font-medium transition-colors active:scale-95',
+                    density === 'compact'
+                      ? 'border-lumos-accent/40 bg-lumos-accent/15 text-lumos-accent'
+                      : 'border-lumos-line bg-lumos-elevated/60 text-zinc-400 hover:text-zinc-200',
+                  )}
+                >
+                  <Rows3 className="h-3.5 w-3.5" />
+                  <span>{density === 'compact' ? 'Padat' : 'Detail'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ── PER-TAG FOCUS SUMMARY BANNER ──────────────────────────────── */}

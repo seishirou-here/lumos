@@ -1,6 +1,7 @@
 import {
   Bell,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Pencil,
@@ -58,6 +59,7 @@ export function CalendarSidebar({
   onSelectOccurrence,
 }: CalendarSidebarProps) {
   const [miniAnchor, setMiniAnchor] = useState(anchorDate);
+  const [tagsOpen, setTagsOpen] = useState(false);
   useEffect(() => {
     setMiniAnchor(anchorDate);
   }, [anchorDate]);
@@ -165,12 +167,29 @@ export function CalendarSidebar({
         </div>
       </div>
 
-      {/* Apple Calendar Style Tag Checklist + CRUD Shortcut */}
-      <div className="rounded-2xl border border-lumos-line/70 bg-lumos-surface/80 p-3.5 shadow-panel backdrop-blur-xl">
-        <div className="mb-2.5 flex items-center justify-between">
-          <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
-            Kalender &amp; Tag
-          </h3>
+      {/* Apple Calendar Style Collapsible Tag Checklist + CRUD Shortcut */}
+      <div className="rounded-2xl border border-lumos-line/70 bg-lumos-surface/80 p-3 shadow-panel backdrop-blur-xl">
+        <div className="flex items-center justify-between gap-1.5">
+          <button
+            type="button"
+            aria-expanded={tagsOpen}
+            onClick={() => {
+              haptic(6);
+              setTagsOpen((v) => !v);
+            }}
+            className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg py-0.5 text-left"
+          >
+            <ChevronDown
+              className={cn(
+                'h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform duration-150',
+                !tagsOpen && '-rotate-90',
+              )}
+            />
+            <h3 className="truncate text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
+              Tag ({tags.length - hiddenTagIds.size}/{tags.length})
+            </h3>
+          </button>
+
           <div className="flex items-center gap-1">
             {hiddenTagIds.size > 0 && (
               <button
@@ -199,77 +218,110 @@ export function CalendarSidebar({
           </div>
         </div>
 
-        <div className="space-y-1">
-          {tags.map((tag) => {
-            const swatch = getSwatch(tag.color);
-            const isVisible = !hiddenTagIds.has(tag.id);
-            const count = eventCountByTag.get(tag.id) ?? 0;
-
-            return (
-              <div
-                key={tag.id}
-                className="group flex items-center gap-1.5 rounded-xl px-1.5 py-1 transition-colors hover:bg-lumos-elevated/70"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    haptic(6);
-                    onToggleTagVisibility(tag.id);
-                  }}
-                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+        {/* Compact Color Dot Summary when Collapsed */}
+        {!tagsOpen && (
+          <button
+            type="button"
+            onClick={() => {
+              haptic(6);
+              setTagsOpen(true);
+            }}
+            className="mt-2 flex w-full flex-wrap items-center gap-1.5 rounded-xl bg-lumos-elevated/45 px-2.5 py-2 text-left transition-colors hover:bg-lumos-elevated/80"
+          >
+            {tags.map((tag) => {
+              const sw = getSwatch(tag.color);
+              const isVisible = !hiddenTagIds.has(tag.id);
+              return (
+                <span
+                  key={tag.id}
+                  className={cn(
+                    'inline-flex items-center gap-1 text-[10.5px] font-medium',
+                    isVisible ? 'text-zinc-300' : 'text-zinc-600 line-through',
+                  )}
                 >
-                  <span
-                    className={cn(
-                      'grid h-4 w-4 shrink-0 place-items-center rounded-[5px] border transition-colors',
-                      isVisible
-                        ? swatch.checkbox
-                        : 'border-zinc-700 bg-transparent text-transparent',
-                    )}
-                  >
-                    <Check className="h-3 w-3 stroke-[3]" />
-                  </span>
-                  <span
-                    className={cn(
-                      'truncate text-xs font-medium transition-colors',
-                      isVisible ? 'text-zinc-200' : 'text-zinc-500 line-through',
-                    )}
-                  >
-                    #{tag.name}
-                  </span>
-                </button>
-
-                <span className="shrink-0 text-[10px] font-medium tabular-nums text-zinc-500">
-                  {count}
+                  <span className={cn('h-2 w-2 rounded-full', sw.dot, !isVisible && 'opacity-30')} />
+                  #{tag.name}
                 </span>
+              );
+            })}
+          </button>
+        )}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    haptic(6);
-                    onOpenTagManager(tag.id);
-                  }}
-                  aria-label={`Ubah tag #${tag.name}`}
-                  title={`Ubah tag #${tag.name}`}
-                  className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-zinc-500 opacity-0 transition-opacity hover:bg-lumos-surface hover:text-zinc-200 group-hover:opacity-100 focus-visible:opacity-100"
-                >
-                  <Pencil className="h-3 w-3" />
-                </button>
-              </div>
-            );
-          })}
-        </div>
+        {tagsOpen && (
+          <div className="mt-2.5 animate-fade-in">
+            <div className="space-y-1">
+              {tags.map((tag) => {
+                const swatch = getSwatch(tag.color);
+                const isVisible = !hiddenTagIds.has(tag.id);
+                const count = eventCountByTag.get(tag.id) ?? 0;
 
-        <button
-          type="button"
-          onClick={() => {
-            haptic(8);
-            onOpenTagManager();
-          }}
-          className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-lumos-line/80 py-1.5 text-[11px] font-medium text-zinc-400 transition-colors hover:border-lumos-accent/40 hover:text-zinc-200"
-        >
-          <Settings2 className="h-3 w-3" />
-          <span>Kelola Tag &amp; Libur RI</span>
-        </button>
+                return (
+                  <div
+                    key={tag.id}
+                    className="group flex items-center gap-1.5 rounded-xl px-1.5 py-1 transition-colors hover:bg-lumos-elevated/70"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        haptic(6);
+                        onToggleTagVisibility(tag.id);
+                      }}
+                      className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                    >
+                      <span
+                        className={cn(
+                          'grid h-4 w-4 shrink-0 place-items-center rounded-[5px] border transition-colors',
+                          isVisible
+                            ? swatch.checkbox
+                            : 'border-zinc-700 bg-transparent text-transparent',
+                        )}
+                      >
+                        <Check className="h-3 w-3 stroke-[3]" />
+                      </span>
+                      <span
+                        className={cn(
+                          'truncate text-xs font-medium transition-colors',
+                          isVisible ? 'text-zinc-200' : 'text-zinc-500 line-through',
+                        )}
+                      >
+                        #{tag.name}
+                      </span>
+                    </button>
+
+                    <span className="shrink-0 text-[10px] font-medium tabular-nums text-zinc-500">
+                      {count}
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        haptic(6);
+                        onOpenTagManager(tag.id);
+                      }}
+                      aria-label={`Ubah tag #${tag.name}`}
+                      title={`Ubah tag #${tag.name}`}
+                      className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-zinc-500 opacity-0 transition-opacity hover:bg-lumos-surface hover:text-zinc-200 group-hover:opacity-100 focus-visible:opacity-100"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                haptic(8);
+                onOpenTagManager();
+              }}
+              className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-lumos-line/80 py-1.5 text-[11px] font-medium text-zinc-400 transition-colors hover:border-lumos-accent/40 hover:text-zinc-200"
+            >
+              <Settings2 className="h-3 w-3" />
+              <span>Kelola Tag &amp; Libur RI</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Upcoming Next 3 Occurrences */}

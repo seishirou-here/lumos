@@ -1,10 +1,12 @@
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   PanelLeft,
   Plus,
   Search,
   Settings2,
+  Tag,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -86,6 +88,7 @@ export function CalendarView({
   const [selectedDate, setSelectedDate] = useState(todayStr);
   const [hiddenTagIds, setHiddenTagIds] = useState<Set<string>>(() => new Set());
   const [mobileTagFilter, setMobileTagFilter] = useState<string>('all');
+  const [mobileTagsOpen, setMobileTagsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
 
@@ -644,62 +647,128 @@ export function CalendarView({
           })}
         </div>
 
-        {/* Row 3: 36px Horizontally Scrollable Tag Filter Chips + Tag Manager Button */}
-        {mobileView !== 'timeline' && (
-          <div className="scrollbar-none -mx-4 flex snap-x items-center gap-1.5 overflow-x-auto px-4 pb-0.5">
-            <button
-              type="button"
-              onClick={() => {
-                haptic(6);
-                setMobileTagFilter('all');
-              }}
-              className={cn(
-                'flex min-h-9 shrink-0 snap-start items-center rounded-full border px-3.5 text-xs font-medium transition-colors active:scale-95',
-                mobileTagFilter === 'all'
-                  ? 'border-lumos-accent/40 bg-lumos-accent/15 text-lumos-accent'
-                  : 'border-lumos-line bg-lumos-surface/80 text-zinc-400',
-              )}
-            >
-              Semua
-            </button>
-
-            {tags.map((tag) => {
-              const sw = getSwatch(tag.color);
-              const active = mobileTagFilter === tag.id;
-              return (
+        {/* Row 3: Collapsible Mobile Tag Filter Drawer */}
+        {mobileView !== 'timeline' && (() => {
+          const activeMobileTag =
+            mobileTagFilter !== 'all' ? tagMap.get(mobileTagFilter) ?? null : null;
+          const activeMobileSw = activeMobileTag ? getSwatch(activeMobileTag.color) : null;
+          return (
+            <div className="rounded-2xl border border-lumos-line/70 bg-lumos-surface/80 p-2">
+              <div className="flex items-center justify-between gap-2">
                 <button
-                  key={tag.id}
                   type="button"
+                  aria-expanded={mobileTagsOpen}
                   onClick={() => {
                     haptic(6);
-                    setMobileTagFilter(active ? 'all' : tag.id);
+                    setMobileTagsOpen((v) => !v);
                   }}
                   className={cn(
-                    'flex min-h-9 shrink-0 snap-start items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors active:scale-95',
-                    active
-                      ? sw.chipActive
-                      : 'border-lumos-line bg-lumos-surface/80 text-zinc-300',
+                    'flex min-h-9 flex-1 items-center justify-between gap-2 rounded-xl px-2.5 text-xs font-medium transition-colors',
+                    activeMobileTag && activeMobileSw
+                      ? activeMobileSw.chipActive
+                      : 'text-zinc-300 hover:bg-lumos-elevated/60',
                   )}
                 >
-                  <span className={cn('h-2 w-2 rounded-full', sw.dot)} />
-                  <span>#{tag.name}</span>
+                  <span className="flex items-center gap-2 truncate">
+                    {activeMobileTag && activeMobileSw ? (
+                      <>
+                        <span className={cn('h-2 w-2 shrink-0 rounded-full', activeMobileSw.dot)} />
+                        <span className="font-semibold">#{activeMobileTag.name}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Tag className="h-3.5 w-3.5 shrink-0 text-lumos-accent" />
+                        <span>Filter Tag</span>
+                        <span className="rounded-full bg-zinc-800 px-1.5 py-0.5 text-[10px] tabular-nums text-zinc-400">
+                          {tags.length}
+                        </span>
+                      </>
+                    )}
+                  </span>
+                  <ChevronDown
+                    className={cn(
+                      'h-4 w-4 shrink-0 opacity-75 transition-transform duration-150',
+                      mobileTagsOpen && 'rotate-180',
+                    )}
+                  />
                 </button>
-              );
-            })}
 
-            <button
-              type="button"
-              onClick={() => {
-                haptic(8);
-                setTagManagerState({ open: true });
-              }}
-              className="flex min-h-9 shrink-0 snap-start items-center gap-1.5 rounded-full border border-dashed border-lumos-line-strong bg-lumos-surface/70 px-3 text-xs font-medium text-zinc-300 active:scale-95"
-            >
-              <Settings2 className="h-3.5 w-3.5 text-lumos-accent" />
-              <span>Tag</span>
-            </button>
-          </div>
-        )}
+                {mobileTagFilter !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      haptic(6);
+                      setMobileTagFilter('all');
+                    }}
+                    aria-label="Reset filter tag"
+                    className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-lumos-line text-zinc-400 hover:text-zinc-100 active:scale-95"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic(8);
+                    setTagManagerState({ open: true });
+                  }}
+                  aria-label="Kelola tag kalender"
+                  className="flex min-h-9 shrink-0 items-center gap-1 rounded-xl border border-dashed border-lumos-line-strong px-2.5 text-xs font-medium text-zinc-300 active:scale-95"
+                >
+                  <Settings2 className="h-3.5 w-3.5 text-lumos-accent" />
+                  <span>Kelola</span>
+                </button>
+              </div>
+
+              {mobileTagsOpen && (
+                <div className="mt-2 flex flex-wrap gap-1.5 border-t border-lumos-line/50 pt-2 animate-fade-in">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      haptic(6);
+                      setMobileTagFilter('all');
+                      setMobileTagsOpen(false);
+                    }}
+                    className={cn(
+                      'flex min-h-9 items-center rounded-full border px-3.5 text-xs font-medium transition-colors active:scale-95',
+                      mobileTagFilter === 'all'
+                        ? 'border-lumos-accent/40 bg-lumos-accent/15 text-lumos-accent'
+                        : 'border-lumos-line bg-lumos-elevated/60 text-zinc-400',
+                    )}
+                  >
+                    Semua
+                  </button>
+
+                  {tags.map((tag) => {
+                    const sw = getSwatch(tag.color);
+                    const active = mobileTagFilter === tag.id;
+                    return (
+                      <button
+                        key={tag.id}
+                        type="button"
+                        onClick={() => {
+                          haptic(6);
+                          setMobileTagFilter(active ? 'all' : tag.id);
+                          setMobileTagsOpen(false);
+                        }}
+                        className={cn(
+                          'flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors active:scale-95',
+                          active
+                            ? sw.chipActive
+                            : 'border-lumos-line bg-lumos-elevated/50 text-zinc-300',
+                        )}
+                      >
+                        <span className={cn('h-2 w-2 rounded-full', sw.dot)} />
+                        <span>#{tag.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       {/* ── DESKTOP 3-PANE WORKSPACE (`>= 1024px`) ───────────────────── */}
