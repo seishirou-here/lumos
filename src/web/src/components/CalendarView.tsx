@@ -1,453 +1,878 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import FullCalendar from '@fullcalendar/react';
-import dayGridPlugin from '@fullcalendar/react/daygrid';
-import timeGridPlugin from '@fullcalendar/react/timegrid';
-import listPlugin from '@fullcalendar/react/list';
-import interactionPlugin from '@fullcalendar/react/interaction';
-import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Plus, Trash2, X } from 'lucide-react';
-import type { CalendarEventItem } from '@shared/types';
-import { cn, haptic } from '../lib/utils';
+import {
+  ChevronLeft,
+  ChevronRight,
+  PanelLeft,
+  Plus,
+  Search,
+  Settings2,
+  X,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+
+import type {
+  CalendarColorKey,
+  CalendarEventItem,
+  CalendarOccurrence,
+  CalendarTagItem,
+} from '@shared/types';
+import {
+  addDays,
+  expandAllEvents,
+  formatLocalDate,
+  parseDateOnly,
+} from '@shared/recurrence';
+
+import { DEFAULT_CALENDAR_TAGS, getSwatch } from '../lib/calendarColors';
 import {
   deleteFirestoreCalendarEvent,
+  deleteFirestoreCalendarTag,
+  importFixedIndonesianHolidays,
   saveFirestoreCalendarEvent,
+  saveFirestoreCalendarTag,
+  skipRecurringOccurrence,
   subscribeCalendarEvents,
+  subscribeCalendarTags,
+  updateFirestoreCalendarTag,
 } from '../lib/firestoreCalendar';
+import { cn, haptic } from '../lib/utils';
+import { AgendaView } from './calendar/AgendaView';
+import {
+  formatFullDateId,
+  formatMonthYearId,
+  formatWeekRangeId,
+  getMonthGridDates,
+  getWeekDates,
+  groupOccurrencesByDate,
+  shiftMonth,
+} from './calendar/calendarDates';
+import { CalendarSidebar } from './calendar/CalendarSidebar';
+import {
+  DesktopDayInspector,
+  EventModalSheet,
+  type EventDraftInitial,
+} from './calendar/EventModalSheet';
+import { MonthGrid } from './calendar/MonthGrid';
+import { TagManagerSheet } from './calendar/TagManagerSheet';
+import { TimeGrid } from './calendar/TimeGrid';
+import { TimelineView } from './calendar/TimelineView';
 
-type CalendarViewType = 'dayGridMonth' | 'timeGridWeek' | 'listWeek';
+type DesktopViewMode = 'month' | 'week' | 'day' | 'timeline';
+type MobileViewMode = 'month' | 'agenda' | 'timeline';
 
-const TAG_COLORS: Record<string, { bg: string; text: string; border: string }> = {
-  kuliah: {
-    bg: 'bg-emerald-500/15',
-    text: 'text-emerald-300',
-    border: 'border-emerald-500/30',
-  },
-  event: {
-    bg: 'bg-sky-500/15',
-    text: 'text-sky-300',
-    border: 'border-sky-500/30',
-  },
-  personal: {
-    bg: 'bg-rose-500/15',
-    text: 'text-rose-300',
-    border: 'border-rose-500/30',
-  },
-};
+interface CalendarViewProps {
+  /** Optional event ID opened from an FCM notification deep-link (`/?tab=calendar&event=<id>`). */
+  deepLinkEventId?: string | null;
+  /** Optional occurrence date from deep-link (`&date=YYYY-MM-DD`). */
+  deepLinkDate?: string | null;
+  onConsumeDeepLink?: () => void;
+}
 
-export function CalendarView() {
+export function CalendarView({
+  deepLinkEventId,
+  deepLinkDate,
+  onConsumeDeepLink,
+}: CalendarViewProps) {
+  const todayStr = useMemo(() => formatLocalDate(new Date()), []);
+
   const [events, setEvents] = useState<CalendarEventItem[]>([]);
-  const [activeFilter, setActiveFilter] = useState<string>('all');
-  const [viewType, setViewType] = useState<CalendarViewType>('dayGridMonth');
-  const [calendarTitle, setCalendarTitle] = useState('');
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [selectedEvent, setSelectedEvent] = useState<CalendarEventItem | null>(null);
+  const [tags, setTags] = useState<CalendarTagItem[]>(DEFAULT_CALENDAR_TAGS);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
-  // Form states for new event
-  const [newTitle, setNewTitle] = useState('');
-  const [newDate, setNewDate] = useState('');
-  const [newTag, setNewTag] = useState('kuliah');
-  const [newDesc, setNewDesc] = useState('');
+  const [desktopView, setDesktopView] = useState<DesktopViewMode>('month');
+  const [mobileView, setMobileView] = useState<MobileViewMode>('month');
+  const [sidebarOpen, setSidebarOpen] = useState(true);
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const calendarRef = useRef<any>(null);
+  const [anchorDate, setAnchorDate] = useState(todayStr);
+  const [selectedDate, setSelectedDate] = useState(todayStr);
+  const [hiddenTagIds, setHiddenTagIds] = useState<Set<string>>(() => new Set());
+  const [mobileTagFilter, setMobileTagFilter] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
 
+  // Selection & modal/sheet states
+  const [selectedOccurrence, setSelectedOccurrence] = useState<CalendarOccurrence | null>(null);
+  const [sheetState, setSheetState] = useState<
+    | { kind: 'closed' }
+    | { kind: 'view'; occurrence: CalendarOccurrence }
+    | { kind: 'create'; draft: EventDraftInitial }
+    | { kind: 'edit'; event: CalendarEventItem }
+  >({ kind: 'closed' });
+  const [tagManagerState, setTagManagerState] = useState<{ open: boolean; editTagId?: string }>({
+    open: false,
+  });
+
+  // Subscribe to Firestore events & tags
   useEffect(() => {
-    const unsubscribe = subscribeCalendarEvents(
+    const unsubEvents = subscribeCalendarEvents(
       (cloudEvents) => {
         setEvents(cloudEvents);
+        setSyncError(null);
       },
       (err) => {
-        console.error('Failed to subscribe to Firestore calendar events:', err);
+        console.error('Lumos Calendar: failed to subscribe to events:', err);
+        setSyncError(err.message);
       },
     );
-    return () => unsubscribe();
+    const unsubTags = subscribeCalendarTags(
+      (cloudTags) => {
+        setTags(cloudTags);
+      },
+      (err) => {
+        console.error('Lumos Calendar: failed to subscribe to tags:', err);
+      },
+    );
+    return () => {
+      unsubEvents();
+      unsubTags();
+    };
   }, []);
 
-  const updateTitle = useCallback(() => {
-    const calendarApi = calendarRef.current?.getApi();
-    if (calendarApi) {
-      setCalendarTitle(calendarApi.view.title);
+  const tagMap = useMemo(() => {
+    const map = new Map<string, CalendarTagItem>();
+    for (const t of tags) map.set(t.id, t);
+    return map;
+  }, [tags]);
+
+  // Handle FCM notification deep-link once events hydrate
+  useEffect(() => {
+    if (!deepLinkEventId || events.length === 0) return;
+    const found = events.find((e) => e.id === deepLinkEventId);
+    if (!found) return;
+
+    const targetDate = deepLinkDate || found.start.slice(0, 10) || todayStr;
+    setAnchorDate(targetDate);
+    setSelectedDate(targetDate);
+
+    const occs = expandAllEvents([found], addDays(targetDate, -7), addDays(targetDate, 7));
+    const exact =
+      occs.find((o) => o.occurrenceDate === targetDate) ??
+      occs[0] ?? {
+        occurrenceKey: `${found.id}::${targetDate}`,
+        eventId: found.id,
+        event: found,
+        occurrenceDate: targetDate,
+        endDate: targetDate,
+        startTime: null,
+        endTime: null,
+        allDay: found.allDay !== false,
+        isRecurring: Boolean(found.recurrence && found.recurrence.freq !== 'none'),
+      };
+
+    setSelectedOccurrence(exact);
+    if (window.innerWidth < 1024) {
+      setSheetState({ kind: 'view', occurrence: exact });
+    }
+    onConsumeDeepLink?.();
+  }, [deepLinkEventId, deepLinkDate, events, todayStr, onConsumeDeepLink]);
+
+  // Filter base events by tag visibility & search query
+  const visibleEvents = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return events.filter((ev) => {
+      const evTags = ev.tags ?? [];
+      // Desktop sidebar checklist visibility
+      if (hiddenTagIds.size > 0 && evTags.length > 0) {
+        const allHidden = evTags.every((tid) => hiddenTagIds.has(tid));
+        if (allHidden) return false;
+      }
+      // Mobile single-chip tag filter
+      if (mobileTagFilter !== 'all') {
+        if (!evTags.includes(mobileTagFilter)) return false;
+      }
+      if (q) {
+        const haystack = [
+          ev.title,
+          ev.location ?? '',
+          ev.description ?? '',
+          ...evTags.map((t) => `#${tagMap.get(t)?.name ?? t}`),
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [events, hiddenTagIds, mobileTagFilter, searchQuery, tagMap]);
+
+  const anchorParts = useMemo(() => parseDateOnly(anchorDate), [anchorDate]);
+  const monthGrid = useMemo(
+    () => getMonthGridDates(anchorParts.year, anchorParts.month),
+    [anchorParts.year, anchorParts.month],
+  );
+  const weekDates = useMemo(() => getWeekDates(anchorDate), [anchorDate]);
+
+  // Expand occurrences covering the visible window (month grid + agenda buffer)
+  const windowRange = useMemo(() => {
+    const start = monthGrid[0] < weekDates[0] ? monthGrid[0] : weekDates[0];
+    const agendaEnd = addDays(anchorDate, 40);
+    const monthEnd = monthGrid[monthGrid.length - 1];
+    const end = agendaEnd > monthEnd ? agendaEnd : monthEnd;
+    return { start, end };
+  }, [monthGrid, weekDates, anchorDate]);
+
+  const windowOccurrences = useMemo(
+    () => expandAllEvents(visibleEvents, windowRange.start, windowRange.end),
+    [visibleEvents, windowRange],
+  );
+
+  const byDateMap = useMemo(
+    () => groupOccurrencesByDate(windowOccurrences, windowRange.start, windowRange.end),
+    [windowOccurrences, windowRange],
+  );
+
+  const selectedDayOccurrences = byDateMap.get(selectedDate) ?? [];
+
+  // Keep selectedOccurrence in sync after edits/deletes
+  useEffect(() => {
+    if (!selectedOccurrence) return;
+    const updated = windowOccurrences.find(
+      (o) => o.occurrenceKey === selectedOccurrence.occurrenceKey,
+    );
+    if (updated) {
+      if (updated.event !== selectedOccurrence.event) {
+        setSelectedOccurrence(updated);
+      }
+    } else {
+      const stillExists = events.some((e) => e.id === selectedOccurrence.eventId);
+      if (!stillExists) setSelectedOccurrence(null);
+    }
+  }, [windowOccurrences, selectedOccurrence, events]);
+
+  // Busy dates for sidebar mini-month + upcoming 30-day preview
+  const upcomingOccurrences = useMemo(
+    () => expandAllEvents(visibleEvents, todayStr, addDays(todayStr, 45)),
+    [visibleEvents, todayStr],
+  );
+
+  const busyDates = useMemo(() => {
+    const set = new Set<string>();
+    for (const [dateStr, list] of byDateMap.entries()) {
+      if (list.length > 0) set.add(dateStr);
+    }
+    for (const occ of upcomingOccurrences) {
+      set.add(occ.occurrenceDate);
+    }
+    return set;
+  }, [byDateMap, upcomingOccurrences]);
+
+  // Navigation handlers
+  const handleNavigate = (dir: -1 | 1, isMobile: boolean) => {
+    haptic(6);
+    if (!isMobile && desktopView === 'week') {
+      const next = addDays(anchorDate, dir * 7);
+      setAnchorDate(next);
+      setSelectedDate(next);
+      return;
+    }
+    if (!isMobile && desktopView === 'day') {
+      const next = addDays(anchorDate, dir);
+      setAnchorDate(next);
+      setSelectedDate(next);
+      return;
+    }
+    const next = shiftMonth(anchorDate, dir);
+    setAnchorDate(next);
+    setSelectedDate(next);
+  };
+
+  const handleJumpToday = () => {
+    haptic(8);
+    setAnchorDate(todayStr);
+    setSelectedDate(todayStr);
+  };
+
+  const handleSelectDate = useCallback((dateStr: string) => {
+    setSelectedDate(dateStr);
+    setAnchorDate(dateStr);
+    setSelectedOccurrence(null);
+  }, []);
+
+  const handleSelectOccurrence = useCallback((occ: CalendarOccurrence) => {
+    setSelectedDate(occ.occurrenceDate);
+    setSelectedOccurrence(occ);
+    if (window.innerWidth < 1024) {
+      setSheetState({ kind: 'view', occurrence: occ });
     }
   }, []);
 
-  useEffect(() => {
-    // Initial title update
-    const timer = setTimeout(updateTitle, 100);
-    return () => clearTimeout(timer);
-  }, [updateTitle, viewType]);
+  const handleCreateAtDate = useCallback(
+    (dateStr: string, startTime?: string) => {
+      const defaultTagId =
+        mobileTagFilter !== 'all' ? mobileTagFilter : tags[0]?.id ?? 'kuliah';
+      setSheetState({
+        kind: 'create',
+        draft: {
+          date: dateStr,
+          startTime,
+          allDay: !startTime,
+          defaultTagId,
+        },
+      });
+    },
+    [mobileTagFilter, tags],
+  );
 
-  const handlePrev = () => {
-    haptic();
-    const calendarApi = calendarRef.current?.getApi();
-    calendarApi?.prev();
-    updateTitle();
+  const handleToggleTagVisibility = useCallback((tagId: string) => {
+    setHiddenTagIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(tagId)) next.delete(tagId);
+      else next.add(tagId);
+      return next;
+    });
+  }, []);
+
+  // Firestore mutations
+  const handleSaveEvent = async (event: CalendarEventItem) => {
+    await saveFirestoreCalendarEvent(event);
   };
 
-  const handleNext = () => {
-    haptic();
-    const calendarApi = calendarRef.current?.getApi();
-    calendarApi?.next();
-    updateTitle();
+  const handleDeleteAll = async (eventId: string) => {
+    await deleteFirestoreCalendarEvent(eventId);
+    if (selectedOccurrence?.eventId === eventId) setSelectedOccurrence(null);
   };
 
-  const handleToday = () => {
-    haptic();
-    const calendarApi = calendarRef.current?.getApi();
-    calendarApi?.today();
-    updateTitle();
+  const handleSkipSingle = async (event: CalendarEventItem, occurrenceDate: string) => {
+    await skipRecurringOccurrence(event, occurrenceDate);
+    if (selectedOccurrence?.occurrenceKey === `${event.id}::${occurrenceDate}`) {
+      setSelectedOccurrence(null);
+    }
   };
 
-  const handleChangeView = (newView: CalendarViewType) => {
-    haptic();
-    setViewType(newView);
-    const calendarApi = calendarRef.current?.getApi();
-    calendarApi?.changeView(newView);
-    updateTitle();
+  const handleCreateTag = async (tag: CalendarTagItem) => {
+    await saveFirestoreCalendarTag(tag);
   };
 
-  const handleDateClick = (arg: { dateStr: string }) => {
-    haptic();
-    setNewDate(arg.dateStr);
-    setSelectedEvent(null);
-    setIsModalOpen(true);
+  const handleUpdateTag = async (
+    existing: CalendarTagItem,
+    nextName: string,
+    nextColor: CalendarColorKey,
+  ) => {
+    await updateFirestoreCalendarTag(existing, nextName, nextColor, events);
   };
 
-  const handleSaveNewEvent = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newTitle.trim() || !newDate) return;
-
-    haptic();
-    const newEvent: CalendarEventItem = {
-      id: `event-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      title: newTitle.trim(),
-      start: newDate,
-      allDay: true,
-      tags: [newTag],
-      description: newDesc.trim() || undefined,
-    };
-
-    await saveFirestoreCalendarEvent(newEvent);
-
-    setIsModalOpen(false);
-    setNewTitle('');
-    setNewDate('');
-    setNewDesc('');
+  const handleDeleteTag = async (tagId: string) => {
+    await deleteFirestoreCalendarTag(tagId, events);
+    if (mobileTagFilter === tagId) setMobileTagFilter('all');
+    setHiddenTagIds((prev) => {
+      if (!prev.has(tagId)) return prev;
+      const next = new Set(prev);
+      next.delete(tagId);
+      return next;
+    });
   };
 
-  const handleDeleteEvent = async (id: string) => {
-    haptic();
-    await deleteFirestoreCalendarEvent(id);
-    setSelectedEvent(null);
+  const handleImportHolidays = async () => {
+    return importFixedIndonesianHolidays(events, tags);
   };
 
-  // Filter events
-  const filteredEvents = events.filter((e) => {
-    if (activeFilter === 'all') return true;
-    return e.tags?.includes(activeFilter);
-  });
+  const desktopTitle =
+    desktopView === 'week'
+      ? formatWeekRangeId(weekDates)
+      : desktopView === 'day'
+        ? formatFullDateId(anchorDate)
+        : formatMonthYearId(anchorParts.year, anchorParts.month);
 
-  // Convert to FullCalendar format
-  const fcEvents = filteredEvents.map((e) => {
-    const tag = e.tags?.[0] ?? 'kuliah';
-    const tagStyle = TAG_COLORS[tag] ?? TAG_COLORS.kuliah;
-    return {
-      id: e.id,
-      title: e.title,
-      start: e.start,
-      end: e.end,
-      allDay: e.allDay ?? true,
-      extendedProps: {
-        description: e.description,
-        tags: e.tags,
-      },
-      className: `fc-event-custom ${tagStyle.bg} ${tagStyle.text} ${tagStyle.border}`,
-    };
-  });
+  const mobileTitle = formatMonthYearId(anchorParts.year, anchorParts.month);
 
   return (
-    <section className="mt-2 flex flex-col gap-4 pb-24 animate-fade-in">
-      {/* Calendar Action & Filter Bar */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-lumos-line/60 bg-lumos-surface/70 p-3.5 backdrop-blur-xl shadow-panel">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {/* Month / Period Title & Navigation */}
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handlePrev}
-              aria-label="Previous Period"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-lumos-line bg-lumos-surface text-zinc-300 transition-colors hover:border-lumos-accent/40 hover:bg-lumos-elevated hover:text-zinc-100 active:scale-95"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={handleToday}
-              className="h-8 rounded-lg border border-lumos-line bg-lumos-surface px-2.5 text-[11px] font-medium text-zinc-300 transition-colors hover:border-lumos-accent/40 hover:bg-lumos-elevated hover:text-zinc-100 active:scale-95"
-            >
-              Today
-            </button>
-            <button
-              type="button"
-              onClick={handleNext}
-              aria-label="Next Period"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-lumos-line bg-lumos-surface text-zinc-300 transition-colors hover:border-lumos-accent/40 hover:bg-lumos-elevated hover:text-zinc-100 active:scale-95"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-
-            <span className="ml-1 text-sm font-semibold tracking-wide text-zinc-100">
-              {calendarTitle}
-            </span>
-          </div>
-
-          {/* View Switcher & Add Button */}
-          <div className="flex items-center gap-2">
-            <div className="flex rounded-lg border border-lumos-line bg-lumos-surface p-0.5 text-[11px]">
-              <button
-                type="button"
-                onClick={() => handleChangeView('dayGridMonth')}
-                className={cn(
-                  'rounded-md px-2 py-1 font-medium transition-colors',
-                  viewType === 'dayGridMonth'
-                    ? 'bg-lumos-accent/20 text-lumos-accent shadow-sm'
-                    : 'text-zinc-400 hover:text-zinc-200',
-                )}
-              >
-                Bulan
-              </button>
-              <button
-                type="button"
-                onClick={() => handleChangeView('timeGridWeek')}
-                className={cn(
-                  'rounded-md px-2 py-1 font-medium transition-colors',
-                  viewType === 'timeGridWeek'
-                    ? 'bg-lumos-accent/20 text-lumos-accent shadow-sm'
-                    : 'text-zinc-400 hover:text-zinc-200',
-                )}
-              >
-                Minggu
-              </button>
-              <button
-                type="button"
-                onClick={() => handleChangeView('listWeek')}
-                className={cn(
-                  'rounded-md px-2 py-1 font-medium transition-colors',
-                  viewType === 'listWeek'
-                    ? 'bg-lumos-accent/20 text-lumos-accent shadow-sm'
-                    : 'text-zinc-400 hover:text-zinc-200',
-                )}
-              >
-                Agenda
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                haptic();
-                setNewDate(new Date().toISOString().slice(0, 10));
-                setSelectedEvent(null);
-                setIsModalOpen(true);
-              }}
-              className="flex h-8 items-center gap-1 rounded-lg border border-lumos-accent/40 bg-lumos-accent/15 px-2.5 text-[11px] font-medium text-lumos-accent transition-colors hover:bg-lumos-accent/25 active:scale-95"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Event</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Category Tag Filters */}
-        <div className="flex items-center gap-1.5 pt-1 text-[11px]">
-          <span className="text-[10px] uppercase tracking-wider text-zinc-500">Filter:</span>
-          {[
-            { id: 'all', label: 'Semua' },
-            { id: 'kuliah', label: '#kuliah' },
-            { id: 'event', label: '#event' },
-            { id: 'personal', label: '#personal' },
-          ].map((tag) => (
-            <button
-              key={tag.id}
-              type="button"
-              onClick={() => {
-                haptic();
-                setActiveFilter(tag.id);
-              }}
-              className={cn(
-                'rounded-md px-2 py-0.5 transition-colors',
-                activeFilter === tag.id
-                  ? 'border border-lumos-accent/40 bg-lumos-accent/15 font-medium text-lumos-accent'
-                  : 'text-zinc-400 hover:bg-lumos-elevated hover:text-zinc-200',
-              )}
-            >
-              {tag.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Main FullCalendar Canvas */}
-      <div className="lumos-calendar-wrap rounded-2xl border border-lumos-line/60 bg-lumos-surface/80 p-3 backdrop-blur-xl shadow-panel">
-        <FullCalendar
-          ref={calendarRef}
-          plugins={[dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin]}
-          initialView={viewType}
-          headerToolbar={false}
-          events={fcEvents}
-          dateClick={handleDateClick}
-          eventClick={(info) => {
-            haptic();
-            const found = events.find((e) => e.id === info.event.id);
-            if (found) setSelectedEvent(found);
-          }}
-          height="auto"
-          editable={false}
-          dayMaxEvents={2}
-          eventDisplay="block"
-        />
-      </div>
-
-      {/* Modal: View Selected Event Details */}
-      {selectedEvent && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-fade-in"
-        >
-          <div className="w-full max-w-sm rounded-2xl border border-lumos-line bg-lumos-surface p-5 shadow-panel-raised animate-scale-in">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <span className="inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-lumos-accent bg-lumos-accent/15 border border-lumos-accent/20">
-                  #{selectedEvent.tags?.[0] ?? 'agenda'}
-                </span>
-                <h3 className="mt-2 text-base font-semibold text-zinc-100">{selectedEvent.title}</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedEvent(null)}
-                className="rounded-lg p-1 text-zinc-400 hover:bg-lumos-elevated hover:text-zinc-200"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="mt-3 space-y-1.5 text-xs text-zinc-400">
-              <p>
-                <strong className="text-zinc-300">Tanggal:</strong> {selectedEvent.start}
-              </p>
-              {selectedEvent.description && (
-                <p className="mt-2 rounded-lg bg-lumos-elevated/60 p-2.5 text-zinc-300">
-                  {selectedEvent.description}
-                </p>
-              )}
-            </div>
-
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => handleDeleteEvent(selectedEvent.id)}
-                className="flex items-center gap-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-400 transition-colors hover:bg-red-500/20 active:scale-95"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>Hapus Event</span>
-              </button>
-            </div>
-          </div>
+    <section className="flex flex-col gap-3.5 pb-12 animate-fade-in">
+      {syncError && (
+        <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-200">
+          Firestore Kalender error: {syncError}
         </div>
       )}
 
-      {/* Modal: Create New Event */}
-      {isModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-fade-in"
-        >
-          <form
-            onSubmit={handleSaveNewEvent}
-            className="w-full max-w-sm rounded-2xl border border-lumos-line bg-lumos-surface p-5 shadow-panel-raised animate-scale-in"
+      {/* ── DESKTOP APPLE CALENDAR TOOLBAR (`>= 1024px`) ──────────────── */}
+      <div className="hidden items-center justify-between gap-3 rounded-2xl border border-lumos-line/70 bg-lumos-surface/85 px-4 py-2.5 shadow-panel backdrop-blur-xl lg:flex">
+        {/* Left: Sidebar Toggle + Period Navigation + Title */}
+        <div className="flex min-w-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              haptic(6);
+              setSidebarOpen((v) => !v);
+            }}
+            aria-label="Toggle sidebar"
+            title={sidebarOpen ? 'Sembunyikan sidebar' : 'Tampilkan sidebar'}
+            className={cn(
+              'grid h-9 w-9 shrink-0 place-items-center rounded-xl border transition-colors',
+              sidebarOpen
+                ? 'border-lumos-accent/35 bg-lumos-accent/10 text-lumos-accent'
+                : 'border-lumos-line bg-lumos-elevated/60 text-zinc-400 hover:text-zinc-200',
+            )}
           >
-            <div className="flex items-center justify-between border-b border-lumos-line/60 pb-3">
-              <h3 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
-                <CalendarIcon className="h-4 w-4 text-lumos-accent" />
-                <span>Tambah Jadwal Baru</span>
-              </h3>
+            <PanelLeft className="h-4 w-4" />
+          </button>
+
+          {desktopView !== 'timeline' && (
+            <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="rounded-lg p-1 text-zinc-400 hover:bg-lumos-elevated hover:text-zinc-200"
+                onClick={() => handleNavigate(-1, false)}
+                aria-label="Periode sebelumnya"
+                className="grid h-9 w-9 place-items-center rounded-xl border border-lumos-line bg-lumos-elevated/60 text-zinc-300 transition-colors hover:border-lumos-accent/40 hover:text-zinc-100 active:scale-95"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleJumpToday}
+                className="min-h-9 rounded-xl border border-lumos-line bg-lumos-elevated/60 px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-lumos-accent/40 hover:text-lumos-accent active:scale-95"
+              >
+                Hari Ini
+              </button>
+              <button
+                type="button"
+                onClick={() => handleNavigate(1, false)}
+                aria-label="Periode berikutnya"
+                className="grid h-9 w-9 place-items-center rounded-xl border border-lumos-line bg-lumos-elevated/60 text-zinc-300 transition-colors hover:border-lumos-accent/40 hover:text-zinc-100 active:scale-95"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+
+          <h2 className="ml-1 truncate text-base font-semibold tracking-tight text-zinc-100">
+            {desktopView === 'timeline' ? 'Timeline Agenda' : desktopTitle}
+          </h2>
+        </div>
+
+        {/* Center: Apple Segmented View Switcher */}
+        <div
+          role="tablist"
+          aria-label="Mode tampilan kalender desktop"
+          className="flex shrink-0 rounded-xl border border-lumos-line/80 bg-lumos-elevated/70 p-1 text-xs"
+        >
+          {(
+            [
+              { id: 'month', label: 'Bulan' },
+              { id: 'week', label: 'Minggu' },
+              { id: 'day', label: 'Hari' },
+              { id: 'timeline', label: 'Timeline' },
+            ] as const
+          ).map((tab) => {
+            const active = desktopView === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  haptic(6);
+                  setDesktopView(tab.id);
+                }}
+                className={cn(
+                  'min-h-8 rounded-lg px-3.5 font-medium transition-all',
+                  active
+                    ? 'bg-lumos-accent/20 text-lumos-accent shadow-sm'
+                    : 'text-zinc-400 hover:text-zinc-200',
+                )}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Right: Quick Search + Primary Add Event */}
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+            <input
+              type="text"
+              placeholder="Cari jadwal…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="h-9 w-44 rounded-xl border border-lumos-line bg-lumos-elevated/60 pl-8 pr-7 text-xs text-zinc-100 placeholder-zinc-500 transition-all focus:w-52 focus:border-lumos-accent focus:outline-none"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Hapus pencarian"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              haptic(8);
+              handleCreateAtDate(selectedDate);
+            }}
+            className="flex min-h-9 items-center gap-1.5 rounded-xl bg-lumos-accent px-3.5 text-xs font-semibold text-lumos-accent-ink shadow-sm transition-colors hover:bg-lumos-accent-soft active:scale-95"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Jadwal</span>
+          </button>
+        </div>
+      </div>
+
+      {/* ── MOBILE iOS APPLE CALENDAR HEADER (`< 1024px`) ────────────── */}
+      <div className="flex flex-col gap-2.5 lg:hidden">
+        {/* Row 1: Period Nav + Today + Search + Add (≥44px touch targets) */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1">
+            {mobileView !== 'timeline' && (
+              <button
+                type="button"
+                onClick={() => handleNavigate(-1, true)}
+                aria-label="Bulan sebelumnya"
+                className="grid h-11 w-10 shrink-0 place-items-center rounded-xl border border-lumos-line bg-lumos-surface/80 text-zinc-300 active:scale-95"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+            )}
+            <h2 className="truncate px-1 text-[15px] font-semibold tracking-tight text-zinc-100">
+              {mobileView === 'timeline' ? 'Timeline' : mobileTitle}
+            </h2>
+            {mobileView !== 'timeline' && (
+              <button
+                type="button"
+                onClick={() => handleNavigate(1, true)}
+                aria-label="Bulan berikutnya"
+                className="grid h-11 w-10 shrink-0 place-items-center rounded-xl border border-lumos-line bg-lumos-surface/80 text-zinc-300 active:scale-95"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            {mobileView !== 'timeline' && (
+              <button
+                type="button"
+                onClick={handleJumpToday}
+                className="min-h-11 rounded-xl border border-lumos-line bg-lumos-surface/80 px-3 text-xs font-medium text-zinc-200 active:scale-95"
+              >
+                Hari Ini
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                haptic(6);
+                setMobileSearchOpen((v) => !v);
+              }}
+              aria-label="Cari jadwal"
+              className={cn(
+                'grid h-11 w-11 place-items-center rounded-xl border transition-colors active:scale-95',
+                mobileSearchOpen || searchQuery
+                  ? 'border-lumos-accent/45 bg-lumos-accent/15 text-lumos-accent'
+                  : 'border-lumos-line bg-lumos-surface/80 text-zinc-300',
+              )}
+            >
+              <Search className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                haptic(8);
+                handleCreateAtDate(selectedDate);
+              }}
+              aria-label="Tambah jadwal baru"
+              className="grid h-11 w-11 place-items-center rounded-xl bg-lumos-accent text-lumos-accent-ink shadow-sm active:scale-95"
+            >
+              <Plus className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Optional Mobile Search Bar */}
+        {mobileSearchOpen && (
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+            <input
+              type="text"
+              autoFocus
+              placeholder="Cari judul, lokasi, atau #tag…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="min-h-11 w-full rounded-xl border border-lumos-line bg-lumos-surface pl-9 pr-9 text-sm text-zinc-100 placeholder-zinc-500 focus:border-lumos-accent focus:outline-none"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Hapus pencarian"
+                className="absolute right-2.5 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full text-zinc-400"
               >
                 <X className="h-4 w-4" />
               </button>
-            </div>
+            )}
+          </div>
+        )}
 
-            <div className="mt-4 space-y-3 text-xs">
-              <div>
-                <label className="block text-[11px] font-medium text-zinc-400">Judul Kegiatan</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Misal: Kuliah Pemrograman Web, UAS..."
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-lumos-line bg-lumos-elevated/70 px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-lumos-accent focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-medium text-zinc-400">Tanggal</label>
-                <input
-                  type="date"
-                  required
-                  value={newDate}
-                  onChange={(e) => setNewDate(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-lumos-line bg-lumos-elevated/70 px-3 py-2 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-medium text-zinc-400">Kategori Tag</label>
-                <select
-                  value={newTag}
-                  onChange={(e) => setNewTag(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-lumos-line bg-lumos-elevated/70 px-3 py-2 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
-                >
-                  <option value="kuliah">#kuliah (Akademik)</option>
-                  <option value="event">#event (Kegiatan / Webinar)</option>
-                  <option value="personal">#personal (Pribadi / Tugas)</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-medium text-zinc-400">
-                  Deskripsi / Catatan (Opsional)
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Catatan tambahan agenda..."
-                  value={newDesc}
-                  onChange={(e) => setNewDesc(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-lumos-line bg-lumos-elevated/70 px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-lumos-accent focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="mt-5 flex justify-end gap-2">
+        {/* Row 2: 40px Segmented Switcher (`Bulan | Agenda | Timeline`) */}
+        <div
+          role="tablist"
+          aria-label="Mode tampilan kalender mobile"
+          className="grid grid-cols-3 gap-1 rounded-2xl border border-lumos-line/70 bg-lumos-surface/80 p-1"
+        >
+          {(
+            [
+              { id: 'month', label: 'Bulan' },
+              { id: 'agenda', label: 'Agenda' },
+              { id: 'timeline', label: 'Timeline' },
+            ] as const
+          ).map((tab) => {
+            const active = mobileView === tab.id;
+            return (
               <button
+                key={tab.id}
                 type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="rounded-lg border border-lumos-line px-3 py-1.5 text-xs font-medium text-zinc-400 hover:bg-lumos-elevated"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  haptic(8);
+                  setMobileView(tab.id);
+                }}
+                className={cn(
+                  'min-h-10 rounded-xl text-[13px] font-medium transition-all active:scale-[0.97]',
+                  active
+                    ? 'bg-lumos-accent/18 text-lumos-accent shadow-sm ring-1 ring-inset ring-lumos-accent/30'
+                    : 'text-zinc-400',
+                )}
               >
-                Batal
+                {tab.label}
               </button>
-              <button
-                type="submit"
-                className="rounded-lg border border-lumos-accent/40 bg-lumos-accent px-4 py-1.5 text-xs font-semibold text-lumos-accent-ink transition-colors hover:bg-lumos-accent-soft active:scale-95"
-              >
-                Simpan Jadwal
-              </button>
-            </div>
-          </form>
+            );
+          })}
         </div>
+
+        {/* Row 3: 36px Horizontally Scrollable Tag Filter Chips + Tag Manager Button */}
+        {mobileView !== 'timeline' && (
+          <div className="scrollbar-none -mx-4 flex snap-x items-center gap-1.5 overflow-x-auto px-4 pb-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                haptic(6);
+                setMobileTagFilter('all');
+              }}
+              className={cn(
+                'flex min-h-9 shrink-0 snap-start items-center rounded-full border px-3.5 text-xs font-medium transition-colors active:scale-95',
+                mobileTagFilter === 'all'
+                  ? 'border-lumos-accent/40 bg-lumos-accent/15 text-lumos-accent'
+                  : 'border-lumos-line bg-lumos-surface/80 text-zinc-400',
+              )}
+            >
+              Semua
+            </button>
+
+            {tags.map((tag) => {
+              const sw = getSwatch(tag.color);
+              const active = mobileTagFilter === tag.id;
+              return (
+                <button
+                  key={tag.id}
+                  type="button"
+                  onClick={() => {
+                    haptic(6);
+                    setMobileTagFilter(active ? 'all' : tag.id);
+                  }}
+                  className={cn(
+                    'flex min-h-9 shrink-0 snap-start items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors active:scale-95',
+                    active
+                      ? sw.chipActive
+                      : 'border-lumos-line bg-lumos-surface/80 text-zinc-300',
+                  )}
+                >
+                  <span className={cn('h-2 w-2 rounded-full', sw.dot)} />
+                  <span>#{tag.name}</span>
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => {
+                haptic(8);
+                setTagManagerState({ open: true });
+              }}
+              className="flex min-h-9 shrink-0 snap-start items-center gap-1.5 rounded-full border border-dashed border-lumos-line-strong bg-lumos-surface/70 px-3 text-xs font-medium text-zinc-300 active:scale-95"
+            >
+              <Settings2 className="h-3.5 w-3.5 text-lumos-accent" />
+              <span>Tag</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* ── DESKTOP 3-PANE WORKSPACE (`>= 1024px`) ───────────────────── */}
+      <div className="hidden items-start gap-4 lg:flex">
+        {sidebarOpen && (
+          <CalendarSidebar
+            todayStr={todayStr}
+            selectedDate={selectedDate}
+            anchorDate={anchorDate}
+            tags={tags}
+            tagMap={tagMap}
+            events={events}
+            hiddenTagIds={hiddenTagIds}
+            busyDates={busyDates}
+            upcoming={upcomingOccurrences}
+            onSelectDate={handleSelectDate}
+            onToggleTagVisibility={handleToggleTagVisibility}
+            onShowAllTags={() => setHiddenTagIds(new Set())}
+            onOpenTagManager={(editTagId) => setTagManagerState({ open: true, editTagId })}
+            onSelectOccurrence={handleSelectOccurrence}
+          />
+        )}
+
+        <div className="min-w-0 flex-1">
+          {desktopView === 'month' && (
+            <MonthGrid
+              year={anchorParts.year}
+              month={anchorParts.month}
+              todayStr={todayStr}
+              selectedDate={selectedDate}
+              occurrences={windowOccurrences}
+              tagMap={tagMap}
+              onSelectDate={handleSelectDate}
+              onSelectOccurrence={handleSelectOccurrence}
+              onCreateAtDate={(d) => handleCreateAtDate(d)}
+            />
+          )}
+
+          {desktopView === 'week' && (
+            <TimeGrid
+              dates={weekDates}
+              todayStr={todayStr}
+              occurrences={windowOccurrences}
+              tagMap={tagMap}
+              onSelectOccurrence={handleSelectOccurrence}
+              onCreateAtSlot={(d, t) => handleCreateAtDate(d, t)}
+            />
+          )}
+
+          {desktopView === 'day' && (
+            <TimeGrid
+              dates={[anchorDate]}
+              todayStr={todayStr}
+              occurrences={windowOccurrences}
+              tagMap={tagMap}
+              onSelectOccurrence={handleSelectOccurrence}
+              onCreateAtSlot={(d, t) => handleCreateAtDate(d, t)}
+            />
+          )}
+
+          {desktopView === 'timeline' && (
+            <TimelineView
+              todayStr={todayStr}
+              events={events}
+              tags={tags}
+              tagMap={tagMap}
+              hiddenTagIds={hiddenTagIds}
+              searchQuery={searchQuery}
+              onSelectOccurrence={handleSelectOccurrence}
+              onEditEvent={(ev) => setSheetState({ kind: 'edit', event: ev })}
+              onCreateEvent={(defaultTagId) =>
+                setSheetState({
+                  kind: 'create',
+                  draft: { date: todayStr, allDay: true, defaultTagId },
+                })
+              }
+            />
+          )}
+        </div>
+
+        {/* Right Inspector Panel (shown in Month/Week/Day, or when inspecting from Timeline) */}
+        {(desktopView !== 'timeline' || selectedOccurrence !== null) && (
+          <DesktopDayInspector
+            selectedDate={selectedDate}
+            dayOccurrences={selectedDayOccurrences}
+            selectedOccurrence={selectedOccurrence}
+            tagMap={tagMap}
+            onSelectOccurrence={setSelectedOccurrence}
+            onCreateAtDate={(d) => handleCreateAtDate(d)}
+            onEditEvent={(ev) => setSheetState({ kind: 'edit', event: ev })}
+            onDeleteAll={handleDeleteAll}
+            onSkipSingle={handleSkipSingle}
+          />
+        )}
+      </div>
+
+      {/* ── MOBILE SINGLE-COLUMN WORKSPACE (`< 1024px`) ──────────────── */}
+      <div className="lg:hidden">
+        {mobileView === 'month' && (
+          <MonthGrid
+            year={anchorParts.year}
+            month={anchorParts.month}
+            todayStr={todayStr}
+            selectedDate={selectedDate}
+            occurrences={windowOccurrences}
+            tagMap={tagMap}
+            onSelectDate={handleSelectDate}
+            onSelectOccurrence={handleSelectOccurrence}
+            onCreateAtDate={(d) => handleCreateAtDate(d)}
+          />
+        )}
+
+        {mobileView === 'agenda' && (
+          <AgendaView
+            startDate={anchorDate}
+            todayStr={todayStr}
+            occurrences={windowOccurrences}
+            tagMap={tagMap}
+            onSelectOccurrence={handleSelectOccurrence}
+            onCreateAtDate={(d) => handleCreateAtDate(d)}
+          />
+        )}
+
+        {mobileView === 'timeline' && (
+          <TimelineView
+            todayStr={todayStr}
+            events={events}
+            tags={tags}
+            tagMap={tagMap}
+            hiddenTagIds={hiddenTagIds}
+            searchQuery={searchQuery}
+            onSelectOccurrence={handleSelectOccurrence}
+            onEditEvent={(ev) => setSheetState({ kind: 'edit', event: ev })}
+            onCreateEvent={(defaultTagId) =>
+              setSheetState({
+                kind: 'create',
+                draft: { date: todayStr, allDay: true, defaultTagId },
+              })
+            }
+          />
+        )}
+      </div>
+
+      {/* ── EVENT VIEW / CREATE / EDIT SHEET ─────────────────────────── */}
+      {sheetState.kind !== 'closed' && (
+        <EventModalSheet
+          mode={sheetState.kind}
+          occurrence={sheetState.kind === 'view' ? sheetState.occurrence : null}
+          editingEvent={sheetState.kind === 'edit' ? sheetState.event : null}
+          draftInitial={sheetState.kind === 'create' ? sheetState.draft : null}
+          tags={tags}
+          tagMap={tagMap}
+          onClose={() => setSheetState({ kind: 'closed' })}
+          onSwitchToEdit={(ev) => setSheetState({ kind: 'edit', event: ev })}
+          onOpenTagManager={() => setTagManagerState({ open: true })}
+          onSave={handleSaveEvent}
+          onDeleteAll={handleDeleteAll}
+          onSkipSingle={handleSkipSingle}
+        />
+      )}
+
+      {/* ── MANUAL TAG CRUD SHEET ────────────────────────────────────── */}
+      {tagManagerState.open && (
+        <TagManagerSheet
+          tags={tags}
+          events={events}
+          initialEditTagId={tagManagerState.editTagId}
+          onClose={() => setTagManagerState({ open: false })}
+          onCreateTag={handleCreateTag}
+          onUpdateTag={handleUpdateTag}
+          onDeleteTag={handleDeleteTag}
+          onImportHolidays={handleImportHolidays}
+        />
       )}
     </section>
   );

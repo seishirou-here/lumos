@@ -1,0 +1,1139 @@
+import {
+  AlertTriangle,
+  Bell,
+  Calendar as CalendarIcon,
+  Clock,
+  Loader2,
+  MapPin,
+  Pencil,
+  Plus,
+  Repeat,
+  Tag,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
+
+import type {
+  CalendarEventItem,
+  CalendarOccurrence,
+  CalendarRecurrence,
+  CalendarTagItem,
+  RecurrenceFreq,
+} from '@shared/types';
+import {
+  formatLocalDate,
+  formatRecurrenceSummary,
+  formatReminderSummary,
+  getWeekday,
+  isEventRecurring,
+  parseEventDateTime,
+} from '@shared/recurrence';
+
+import { getSwatch, resolveEventSwatch } from '../../lib/calendarColors';
+import { cn, haptic } from '../../lib/utils';
+import {
+  WEEKDAY_ORDER_MON_FIRST,
+  formatFullDateId,
+  formatOccurrenceTime,
+} from './calendarDates';
+
+export interface EventDraftInitial {
+  date: string;
+  startTime?: string;
+  allDay?: boolean;
+  defaultTagId?: string;
+}
+
+const REMINDER_OPTIONS_TIMED: Array<{ value: string; label: string }> = [
+  { value: 'none', label: 'Mati' },
+  { value: '0', label: 'Tepat waktu' },
+  { value: '15', label: '15 menit sebelum' },
+  { value: '30', label: '30 menit sebelum' },
+  { value: '60', label: '1 jam sebelum' },
+  { value: '1440', label: '1 hari sebelum' },
+];
+
+const REMINDER_OPTIONS_ALLDAY: Array<{ value: string; label: string }> = [
+  { value: 'none', label: 'Mati' },
+  { value: '0', label: 'Hari H (pagi)' },
+  { value: '1440', label: 'H-1 (sehari sebelumnya)' },
+];
+
+function addOneHour(hhmm: string): string {
+  const [hStr, mStr] = hhmm.split(':');
+  const h = (Number(hStr) + 1) % 24;
+  return `${String(h).padStart(2, '0')}:${mStr ?? '00'}`;
+}
+
+interface DesktopDayInspectorProps {
+  selectedDate: string;
+  dayOccurrences: CalendarOccurrence[];
+  selectedOccurrence: CalendarOccurrence | null;
+  tagMap: Map<string, CalendarTagItem>;
+  onSelectOccurrence: (occ: CalendarOccurrence | null) => void;
+  onCreateAtDate: (dateStr: string) => void;
+  onEditEvent: (event: CalendarEventItem) => void;
+  onDeleteAll: (eventId: string) => Promise<void>;
+  onSkipSingle: (event: CalendarEventItem, occurrenceDate: string) => Promise<void>;
+}
+
+/** Apple macOS-style right inspector panel for desktop viewports (`lg:flex`). */
+export function DesktopDayInspector({
+  selectedDate,
+  dayOccurrences,
+  selectedOccurrence,
+  tagMap,
+  onSelectOccurrence,
+  onCreateAtDate,
+  onEditEvent,
+  onDeleteAll,
+  onSkipSingle,
+}: DesktopDayInspectorProps) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    setConfirmDelete(false);
+    setDeleting(false);
+  }, [selectedOccurrence?.occurrenceKey, selectedDate]);
+
+  if (selectedOccurrence) {
+    const ev = selectedOccurrence.event;
+    const swatch = resolveEventSwatch(ev, tagMap);
+    const recurring = isEventRecurring(ev);
+
+    const runDeleteAll = async () => {
+      setDeleting(true);
+      try {
+        await onDeleteAll(ev.id);
+        onSelectOccurrence(null);
+      } finally {
+        setDeleting(false);
+      }
+    };
+
+    const runSkipSingle = async () => {
+      setDeleting(true);
+      try {
+        await onSkipSingle(ev, selectedOccurrence.occurrenceDate);
+        onSelectOccurrence(null);
+      } finally {
+        setDeleting(false);
+      }
+    };
+
+    return (
+      <aside className="hidden w-80 shrink-0 flex-col rounded-2xl border border-lumos-line/70 bg-lumos-surface/85 p-4 shadow-panel backdrop-blur-xl lg:flex">
+        <div className="mb-3 flex items-center justify-between border-b border-lumos-line/55 pb-3">
+          <button
+            type="button"
+            onClick={() => {
+              haptic(6);
+              onSelectOccurrence(null);
+            }}
+            className="text-[11px] font-medium text-zinc-400 hover:text-lumos-accent"
+          >
+            ← Jadwal hari ini
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectOccurrence(null)}
+            aria-label="Tutup detail"
+            className="grid h-7 w-7 place-items-center rounded-lg text-zinc-400 hover:bg-lumos-elevated hover:text-zinc-200"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="flex items-start gap-2.5">
+          <span className={cn('mt-1 h-6 w-1.5 shrink-0 rounded-full', swatch.bar)} />
+          <div className="min-w-0 flex-1">
+            <h3 className="text-base font-semibold leading-snug text-zinc-100">{ev.title}</h3>
+            <p className="mt-1 text-xs text-zinc-400">
+              {formatFullDateId(selectedOccurrence.occurrenceDate)}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-4 space-y-2.5 text-xs">
+          <div className="flex items-center gap-2.5 text-zinc-300">
+            <Clock className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+            <span className="tabular-nums">{formatOccurrenceTime(selectedOccurrence)}</span>
+          </div>
+
+          {ev.location && (
+            <div className="flex items-center gap-2.5 text-zinc-300">
+              <MapPin className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+              <span>{ev.location}</span>
+            </div>
+          )}
+
+          {recurring && (
+            <div className="flex items-center gap-2.5 text-zinc-300">
+              <Repeat className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+              <span>
+                {formatRecurrenceSummary(ev.recurrence, ev.start)}
+                {ev.recurrence?.until ? ` · s/d ${ev.recurrence.until}` : ''}
+              </span>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2.5 text-zinc-300">
+            <Bell
+              className={cn(
+                'h-3.5 w-3.5 shrink-0',
+                ev.reminderMinutes !== null && ev.reminderMinutes !== undefined
+                  ? 'text-lumos-accent'
+                  : 'text-zinc-500',
+              )}
+            />
+            <span>
+              Reminder HP:{' '}
+              <strong className="font-medium text-zinc-200">
+                {formatReminderSummary(
+                  ev.reminderMinutes,
+                  selectedOccurrence.allDay,
+                  ev.reminderTime,
+                )}
+              </strong>
+            </span>
+          </div>
+
+          {ev.tags && ev.tags.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              {ev.tags.map((tagId) => {
+                const tag = tagMap.get(tagId);
+                const sw = tag ? getSwatch(tag.color) : swatch;
+                return (
+                  <span
+                    key={tagId}
+                    className={cn(
+                      'rounded-md border px-2 py-0.5 text-[11px] font-semibold',
+                      sw.pillBg,
+                      sw.pillBorder,
+                      sw.pillText,
+                    )}
+                  >
+                    #{tag?.name ?? tagId}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+
+          {ev.description && (
+            <div className="rounded-xl border border-lumos-line/60 bg-lumos-elevated/60 p-3 text-xs leading-relaxed text-zinc-300 whitespace-pre-wrap">
+              {ev.description}
+            </div>
+          )}
+        </div>
+
+        <div className="mt-auto pt-5">
+          {!confirmDelete ? (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  haptic(8);
+                  onEditEvent(ev);
+                }}
+                className="flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-lumos-accent/40 bg-lumos-accent/15 px-3 text-xs font-semibold text-lumos-accent transition-colors hover:bg-lumos-accent/25 active:scale-95"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                <span>Edit</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  haptic(8);
+                  setConfirmDelete(true);
+                }}
+                className="flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-medium text-rose-300 transition-colors hover:bg-rose-500/20 active:scale-95"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Hapus</span>
+              </button>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3">
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-rose-200">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                {recurring ? 'Hapus jadwal berulang?' : 'Hapus jadwal ini?'}
+              </p>
+              <div className="mt-2.5 flex flex-col gap-1.5">
+                {recurring && (
+                  <button
+                    type="button"
+                    disabled={deleting}
+                    onClick={() => void runSkipSingle()}
+                    className="flex min-h-9 w-full items-center justify-center rounded-lg border border-lumos-line bg-lumos-surface px-3 text-xs font-medium text-zinc-200 hover:bg-lumos-elevated disabled:opacity-60"
+                  >
+                    Lewati tgl {selectedOccurrence.occurrenceDate} saja
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => void runDeleteAll()}
+                  className="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-rose-500 px-3 text-xs font-semibold text-white hover:bg-rose-400 disabled:opacity-60"
+                >
+                  {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {recurring ? 'Hapus semua rangkaian' : 'Ya, hapus permanen'}
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => setConfirmDelete(false)}
+                  className="min-h-8 w-full rounded-lg text-xs text-zinc-400 hover:text-zinc-200"
+                >
+                  Batal
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </aside>
+    );
+  }
+
+  // Default: Selected Day Summary
+  return (
+    <aside className="hidden w-80 shrink-0 flex-col rounded-2xl border border-lumos-line/70 bg-lumos-surface/85 p-4 shadow-panel backdrop-blur-xl lg:flex">
+      <div className="mb-3 flex items-start justify-between gap-2 border-b border-lumos-line/55 pb-3">
+        <div>
+          <h3 className="text-sm font-semibold text-zinc-100">
+            {formatFullDateId(selectedDate)}
+          </h3>
+          <p className="mt-0.5 text-[11px] text-zinc-400">
+            {dayOccurrences.length === 0
+              ? 'Tidak ada jadwal'
+              : `${dayOccurrences.length} jadwal di hari ini`}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            haptic(8);
+            onCreateAtDate(selectedDate);
+          }}
+          title="Tambah jadwal di tanggal ini"
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-lumos-accent/35 bg-lumos-accent/15 text-lumos-accent transition-colors hover:bg-lumos-accent/25 active:scale-95"
+        >
+          <Plus className="h-4 w-4" />
+        </button>
+      </div>
+
+      {dayOccurrences.length === 0 ? (
+        <div className="my-auto py-10 text-center">
+          <p className="text-xs text-zinc-500">Belum ada jadwal pada tanggal ini.</p>
+          <button
+            type="button"
+            onClick={() => {
+              haptic(8);
+              onCreateAtDate(selectedDate);
+            }}
+            className="mt-3 inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-lumos-line bg-lumos-elevated/70 px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-lumos-accent/40 hover:text-lumos-accent"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Tambah di tanggal ini
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-2 overflow-y-auto pr-0.5">
+          {dayOccurrences.map((occ) => {
+            const swatch = resolveEventSwatch(occ.event, tagMap);
+            const hasReminder =
+              occ.event.reminderMinutes !== null && occ.event.reminderMinutes !== undefined;
+
+            return (
+              <button
+                key={occ.occurrenceKey}
+                type="button"
+                onClick={() => {
+                  haptic(6);
+                  onSelectOccurrence(occ);
+                }}
+                className="flex w-full items-stretch gap-2.5 rounded-xl border border-lumos-line/65 bg-lumos-elevated/55 p-3 text-left transition-all hover:border-lumos-line-strong hover:bg-lumos-elevated active:scale-[0.99]"
+              >
+                <span className={cn('w-1 shrink-0 rounded-full', swatch.bar)} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-[11px] font-medium text-zinc-400 tabular-nums">
+                      {formatOccurrenceTime(occ)}
+                    </span>
+                    <div className="flex items-center gap-1 text-zinc-400">
+                      {occ.isRecurring && <Repeat className="h-3 w-3" />}
+                      {hasReminder && <Bell className="h-3 w-3 text-lumos-accent" />}
+                    </div>
+                  </div>
+                  <p className="mt-0.5 truncate text-xs font-semibold text-zinc-100">
+                    {occ.event.title}
+                  </p>
+                  {occ.event.location && (
+                    <p className="mt-0.5 truncate text-[11px] text-zinc-400">
+                      {occ.event.location}
+                    </p>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </aside>
+  );
+}
+
+interface EventModalSheetProps {
+  mode: 'view' | 'create' | 'edit';
+  occurrence?: CalendarOccurrence | null;
+  editingEvent?: CalendarEventItem | null;
+  draftInitial?: EventDraftInitial | null;
+  tags: CalendarTagItem[];
+  tagMap: Map<string, CalendarTagItem>;
+  onClose: () => void;
+  onSwitchToEdit: (event: CalendarEventItem) => void;
+  onOpenTagManager: () => void;
+  onSave: (event: CalendarEventItem) => Promise<void>;
+  onDeleteAll: (eventId: string) => Promise<void>;
+  onSkipSingle: (event: CalendarEventItem, occurrenceDate: string) => Promise<void>;
+}
+
+/**
+ * Unified iOS Bottom Sheet (mobile) + Apple Modal (desktop) for Event View, Create & Edit.
+ */
+export function EventModalSheet({
+  mode,
+  occurrence,
+  editingEvent,
+  draftInitial,
+  tags,
+  tagMap,
+  onClose,
+  onSwitchToEdit,
+  onOpenTagManager,
+  onSave,
+  onDeleteAll,
+  onSkipSingle,
+}: EventModalSheetProps) {
+  const sourceEvent = mode === 'edit' ? editingEvent : occurrence?.event ?? null;
+  const parsedStart = sourceEvent ? parseEventDateTime(sourceEvent.start) : null;
+  const parsedEnd = sourceEvent?.end ? parseEventDateTime(sourceEvent.end) : null;
+
+  const [title, setTitle] = useState(sourceEvent?.title ?? '');
+  const [allDay, setAllDay] = useState(() => {
+    if (mode === 'edit' && sourceEvent) return sourceEvent.allDay !== false;
+    return draftInitial?.allDay ?? (draftInitial?.startTime ? false : true);
+  });
+  const [startDate, setStartDate] = useState(
+    parsedStart?.date ?? draftInitial?.date ?? formatLocalDate(),
+  );
+  const [endDate, setEndDate] = useState(parsedEnd?.date ?? '');
+  const [startTime, setStartTime] = useState(
+    parsedStart?.time ?? draftInitial?.startTime ?? '09:00',
+  );
+  const [endTime, setEndTime] = useState(
+    parsedEnd?.time ?? addOneHour(draftInitial?.startTime ?? '09:00'),
+  );
+  const [selectedTags, setSelectedTags] = useState<string[]>(() => {
+    if (mode === 'edit' && sourceEvent?.tags && sourceEvent.tags.length > 0) {
+      return sourceEvent.tags;
+    }
+    if (draftInitial?.defaultTagId) return [draftInitial.defaultTagId];
+    return tags[0] ? [tags[0].id] : ['kuliah'];
+  });
+  const [freq, setFreq] = useState<RecurrenceFreq>(
+    sourceEvent?.recurrence?.freq ?? 'none',
+  );
+  const [interval, setIntervalVal] = useState<number>(
+    sourceEvent?.recurrence?.interval ?? 1,
+  );
+  const [byWeekday, setByWeekday] = useState<number[]>(() => {
+    if (sourceEvent?.recurrence?.byWeekday && sourceEvent.recurrence.byWeekday.length > 0) {
+      return sourceEvent.recurrence.byWeekday;
+    }
+    return [getWeekday(parsedStart?.date ?? draftInitial?.date ?? '2026-11-28')];
+  });
+  const [until, setUntil] = useState(sourceEvent?.recurrence?.until ?? '');
+  const [reminderVal, setReminderVal] = useState<string>(() => {
+    if (
+      sourceEvent?.reminderMinutes !== null &&
+      sourceEvent?.reminderMinutes !== undefined
+    ) {
+      return String(sourceEvent.reminderMinutes);
+    }
+    return 'none';
+  });
+  const [reminderTime, setReminderTime] = useState(sourceEvent?.reminderTime ?? '07:00');
+  const [location, setLocation] = useState(sourceEvent?.location ?? '');
+  const [description, setDescription] = useState(sourceEvent?.description ?? '');
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  // Close on Escape
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  const toggleTag = (tagId: string) => {
+    haptic(6);
+    setSelectedTags((prev) =>
+      prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId],
+    );
+  };
+
+  const toggleWeekday = (wd: number) => {
+    haptic(6);
+    setByWeekday((prev) => {
+      if (prev.includes(wd)) {
+        return prev.length > 1 ? prev.filter((d) => d !== wd) : prev;
+      }
+      return [...prev, wd].sort((a, b) => a - b);
+    });
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) {
+      setErrorMsg('Judul kegiatan wajib diisi.');
+      return;
+    }
+    if (!startDate) {
+      setErrorMsg('Tanggal mulai wajib dipilih.');
+      return;
+    }
+    if (allDay && endDate && endDate < startDate) {
+      setErrorMsg('Tanggal selesai tidak boleh lebih awal dari tanggal mulai.');
+      return;
+    }
+
+    haptic(10);
+    setSaving(true);
+
+    try {
+      const recurrence: CalendarRecurrence | undefined =
+        freq === 'none'
+          ? undefined
+          : {
+              freq,
+              interval: Math.max(1, interval),
+              ...(freq === 'weekly' && byWeekday.length > 0 ? { byWeekday } : {}),
+              ...(until ? { until } : {}),
+              ...(sourceEvent?.recurrence?.exdates ? { exdates: sourceEvent.recurrence.exdates } : {}),
+            };
+
+      const startValue = allDay ? startDate : `${startDate}T${startTime || '09:00'}`;
+      let endValue: string | undefined;
+      if (allDay) {
+        if (endDate && endDate > startDate) endValue = endDate;
+      } else if (endTime) {
+        endValue = `${startDate}T${endTime}`;
+      }
+
+      const reminderMinutes = reminderVal === 'none' ? null : Number(reminderVal);
+
+      const nextEvent: CalendarEventItem = {
+        id:
+          mode === 'edit' && sourceEvent
+            ? sourceEvent.id
+            : `event-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        title: trimmedTitle,
+        start: startValue,
+        end: endValue,
+        allDay,
+        tags: selectedTags.length > 0 ? selectedTags : undefined,
+        location: location.trim() || undefined,
+        description: description.trim() || undefined,
+        recurrence,
+        reminderMinutes,
+        reminderTime: allDay && reminderMinutes !== null ? reminderTime || '07:00' : undefined,
+        createdAt: sourceEvent?.createdAt ?? Date.now(),
+        updatedAt: Date.now(),
+      };
+
+      await onSave(nextEvent);
+      onClose();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan jadwal.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // ── VIEW MODE (Mobile Event Detail Bottom Sheet) ────────────────────
+  if (mode === 'view' && occurrence) {
+    const ev = occurrence.event;
+    const swatch = resolveEventSwatch(ev, tagMap);
+    const recurring = isEventRecurring(ev);
+
+    const handleDeleteAllClick = async () => {
+      setSaving(true);
+      try {
+        await onDeleteAll(ev.id);
+        onClose();
+      } finally {
+        setSaving(false);
+      }
+    };
+
+    const handleSkipSingleClick = async () => {
+      setSaving(true);
+      try {
+        await onSkipSingle(ev, occurrence.occurrenceDate);
+        onClose();
+      } finally {
+        setSaving(false);
+      }
+    };
+
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        onClick={onClose}
+        className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-sm animate-fade-in sm:items-center sm:p-4"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="animate-sheet-up max-h-[88dvh] w-full overflow-y-auto rounded-t-3xl border border-lumos-line bg-lumos-surface p-5 pb-safe shadow-panel-raised sm:max-w-md sm:rounded-2xl sm:pb-5"
+        >
+          <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-lumos-line-strong sm:hidden" />
+
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <span className={cn('mt-1 h-7 w-1.5 shrink-0 rounded-full', swatch.bar)} />
+              <div>
+                <h3 className="text-base font-semibold text-zinc-100">{ev.title}</h3>
+                <p className="mt-0.5 text-xs text-zinc-400">
+                  {formatFullDateId(occurrence.occurrenceDate)}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-zinc-400 hover:bg-lumos-elevated hover:text-zinc-200"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="mt-4 space-y-2.5 text-xs text-zinc-300">
+            <div className="flex items-center gap-2.5">
+              <Clock className="h-4 w-4 shrink-0 text-zinc-500" />
+              <span className="tabular-nums">{formatOccurrenceTime(occurrence)}</span>
+            </div>
+
+            {ev.location && (
+              <div className="flex items-center gap-2.5">
+                <MapPin className="h-4 w-4 shrink-0 text-zinc-500" />
+                <span>{ev.location}</span>
+              </div>
+            )}
+
+            {recurring && (
+              <div className="flex items-center gap-2.5">
+                <Repeat className="h-4 w-4 shrink-0 text-zinc-500" />
+                <span>
+                  {formatRecurrenceSummary(ev.recurrence, ev.start)}
+                  {ev.recurrence?.until ? ` · s/d ${ev.recurrence.until}` : ''}
+                </span>
+              </div>
+            )}
+
+            <div className="flex items-center gap-2.5">
+              <Bell
+                className={cn(
+                  'h-4 w-4 shrink-0',
+                  ev.reminderMinutes !== null && ev.reminderMinutes !== undefined
+                    ? 'text-lumos-accent'
+                    : 'text-zinc-500',
+                )}
+              />
+              <span>
+                Reminder HP:{' '}
+                <strong className="font-medium text-zinc-100">
+                  {formatReminderSummary(ev.reminderMinutes, occurrence.allDay, ev.reminderTime)}
+                </strong>
+              </span>
+            </div>
+
+            {ev.tags && ev.tags.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {ev.tags.map((tagId) => {
+                  const tag = tagMap.get(tagId);
+                  const sw = tag ? getSwatch(tag.color) : swatch;
+                  return (
+                    <span
+                      key={tagId}
+                      className={cn(
+                        'rounded-md border px-2 py-0.5 text-[11px] font-semibold',
+                        sw.pillBg,
+                        sw.pillBorder,
+                        sw.pillText,
+                      )}
+                    >
+                      #{tag?.name ?? tagId}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+
+            {ev.description && (
+              <p className="rounded-xl border border-lumos-line/60 bg-lumos-elevated/60 p-3 text-xs leading-relaxed text-zinc-300 whitespace-pre-wrap">
+                {ev.description}
+              </p>
+            )}
+          </div>
+
+          <div className="mt-5">
+            {!confirmDelete ? (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic(8);
+                    onSwitchToEdit(ev);
+                  }}
+                  className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-lumos-accent px-4 text-sm font-semibold text-lumos-accent-ink transition-colors hover:bg-lumos-accent-soft active:scale-95"
+                >
+                  <Pencil className="h-4 w-4" />
+                  Edit Jadwal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic(8);
+                    setConfirmDelete(true);
+                  }}
+                  className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 text-sm font-medium text-rose-300 active:scale-95"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Hapus
+                </button>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5">
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-rose-200">
+                  <AlertTriangle className="h-4 w-4 text-rose-400" />
+                  {recurring ? 'Hapus jadwal berulang ini?' : 'Yakin hapus jadwal ini?'}
+                </p>
+                <div className="mt-3 flex flex-col gap-2">
+                  {recurring && (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void handleSkipSingleClick()}
+                      className="flex min-h-11 w-full items-center justify-center rounded-xl border border-lumos-line bg-lumos-surface px-3 text-xs font-semibold text-zinc-100"
+                    >
+                      Lewati tgl {occurrence.occurrenceDate} saja
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void handleDeleteAllClick()}
+                    className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-rose-500 px-3 text-xs font-semibold text-white"
+                  >
+                    {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+                    {recurring ? 'Hapus semua rangkaian' : 'Ya, hapus jadwal'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => setConfirmDelete(false)}
+                    className="min-h-10 w-full rounded-xl text-xs font-medium text-zinc-400"
+                  >
+                    Batal
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── CREATE / EDIT MODE ──────────────────────────────────────────────
+  const reminderOptions = allDay ? REMINDER_OPTIONS_ALLDAY : REMINDER_OPTIONS_TIMED;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-sm animate-fade-in sm:items-center sm:p-4"
+    >
+      <form
+        onSubmit={(e) => void handleSubmit(e)}
+        onClick={(e) => e.stopPropagation()}
+        className="animate-sheet-up flex max-h-[90dvh] w-full flex-col rounded-t-3xl border border-lumos-line bg-lumos-surface shadow-panel-raised sm:max-w-lg sm:rounded-2xl"
+      >
+        <div className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-lumos-line-strong sm:hidden" />
+
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-lumos-line/60 px-5 py-3.5">
+          <h3 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+            <CalendarIcon className="h-4 w-4 text-lumos-accent" />
+            <span>{mode === 'edit' ? 'Edit Jadwal' : 'Jadwal Baru'}</span>
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup"
+            className="grid h-9 w-9 place-items-center rounded-full text-zinc-400 hover:bg-lumos-elevated hover:text-zinc-200"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Scrollable Form Body */}
+        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 text-xs">
+          {errorMsg && (
+            <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+              {errorMsg}
+            </div>
+          )}
+
+          {/* Title */}
+          <div>
+            <label className="block text-[11px] font-medium text-zinc-400">Judul Kegiatan</label>
+            <input
+              type="text"
+              required
+              autoFocus
+              placeholder="Misal: Kuliah Pemrograman C++, Libur Nasional..."
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="mt-1.5 min-h-11 w-full rounded-xl border border-lumos-line bg-lumos-elevated/70 px-3.5 text-sm text-zinc-100 placeholder-zinc-500 focus:border-lumos-accent focus:outline-none"
+            />
+          </div>
+
+          {/* All-day Toggle & Date/Time Inputs */}
+          <div className="rounded-2xl border border-lumos-line/70 bg-lumos-elevated/40 p-3.5 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-zinc-200">Seharian penuh</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={allDay}
+                onClick={() => {
+                  haptic(6);
+                  const next = !allDay;
+                  setAllDay(next);
+                  if (next && reminderVal !== 'none' && reminderVal !== '0' && reminderVal !== '1440') {
+                    setReminderVal('0');
+                  }
+                }}
+                className={cn(
+                  'relative h-7 w-12 rounded-full transition-colors',
+                  allDay ? 'bg-lumos-accent' : 'bg-zinc-700',
+                )}
+              >
+                <span
+                  className={cn(
+                    'absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform',
+                    allDay ? 'translate-x-5 left-0.5' : 'translate-x-0 left-0.5',
+                  )}
+                />
+              </button>
+            </div>
+
+            {allDay ? (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div>
+                  <label className="block text-[11px] text-zinc-400">Tanggal Mulai</label>
+                  <input
+                    type="date"
+                    required
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-zinc-400">
+                    Tanggal Selesai (Opsional)
+                  </label>
+                  <input
+                    type="date"
+                    min={startDate}
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div>
+                  <label className="block text-[11px] text-zinc-400">Tanggal</label>
+                  <input
+                    type="date"
+                    required
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-zinc-400">Jam Mulai</label>
+                  <input
+                    type="time"
+                    required
+                    value={startTime}
+                    onChange={(e) => {
+                      setStartTime(e.target.value);
+                      if (e.target.value) setEndTime(addOneHour(e.target.value));
+                    }}
+                    className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-zinc-400">Jam Selesai</label>
+                  <input
+                    type="time"
+                    value={endTime}
+                    onChange={(e) => setEndTime(e.target.value)}
+                    className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Multi-Tag Selector */}
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <label className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
+                <Tag className="h-3 w-3" />
+                Kategori Tag
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  haptic(6);
+                  onOpenTagManager();
+                }}
+                className="text-[11px] font-medium text-lumos-accent hover:underline"
+              >
+                + Kelola Tag
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {tags.map((tag) => {
+                const sw = getSwatch(tag.color);
+                const active = selectedTags.includes(tag.id);
+                return (
+                  <button
+                    key={tag.id}
+                    type="button"
+                    onClick={() => toggleTag(tag.id)}
+                    className={cn(
+                      'flex min-h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-all active:scale-95',
+                      active
+                        ? sw.chipActive
+                        : 'border-lumos-line bg-lumos-elevated/50 text-zinc-400 hover:text-zinc-200',
+                    )}
+                  >
+                    <span className={cn('h-2 w-2 rounded-full', sw.dot)} />
+                    <span>#{tag.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Recurrence (Mingguan / Bulanan / Tahunan) */}
+          <div className="rounded-2xl border border-lumos-line/70 bg-lumos-elevated/40 p-3.5 space-y-3">
+            <label className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-300">
+              <Repeat className="h-3.5 w-3.5 text-lumos-accent" />
+              Pengulangan Jadwal
+            </label>
+
+            <div className="grid grid-cols-4 gap-1.5">
+              {(
+                [
+                  { id: 'none', label: 'Sekali' },
+                  { id: 'weekly', label: 'Mingguan' },
+                  { id: 'monthly', label: 'Bulanan' },
+                  { id: 'yearly', label: 'Tahunan' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    haptic(6);
+                    setFreq(opt.id);
+                    if (opt.id === 'weekly' && byWeekday.length === 0) {
+                      setByWeekday([getWeekday(startDate)]);
+                    }
+                  }}
+                  className={cn(
+                    'min-h-9 rounded-xl border text-[11.5px] font-medium transition-colors active:scale-95',
+                    freq === opt.id
+                      ? 'border-lumos-accent/50 bg-lumos-accent/15 text-lumos-accent'
+                      : 'border-lumos-line bg-lumos-surface text-zinc-400 hover:text-zinc-200',
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {freq === 'weekly' && (
+              <div>
+                <p className="mb-1.5 text-[11px] text-zinc-400">Ulangi di hari:</p>
+                <div className="grid grid-cols-7 gap-1">
+                  {WEEKDAY_ORDER_MON_FIRST.map(({ index, short }) => {
+                    const active = byWeekday.includes(index);
+                    return (
+                      <button
+                        key={index}
+                        type="button"
+                        onClick={() => toggleWeekday(index)}
+                        className={cn(
+                          'min-h-9 rounded-xl border text-[11px] font-semibold transition-colors active:scale-95',
+                          active
+                            ? 'border-lumos-accent bg-lumos-accent text-lumos-accent-ink'
+                            : 'border-lumos-line bg-lumos-surface text-zinc-400 hover:text-zinc-200',
+                        )}
+                      >
+                        {short}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {freq !== 'none' && (
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] text-zinc-400">
+                    Interval (tiap N {freq === 'weekly' ? 'minggu' : freq === 'monthly' ? 'bulan' : 'tahun'})
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={12}
+                    value={interval}
+                    onChange={(e) => setIntervalVal(Math.max(1, Number(e.target.value) || 1))}
+                    className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-zinc-400">
+                    Berakhir Tgl (Opsional)
+                  </label>
+                  <input
+                    type="date"
+                    min={startDate}
+                    value={until}
+                    onChange={(e) => setUntil(e.target.value)}
+                    className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Reminder HP (FCM) */}
+          <div className="rounded-2xl border border-lumos-line/70 bg-lumos-elevated/40 p-3.5 space-y-2.5">
+            <label className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-300">
+              <Bell className="h-3.5 w-3.5 text-lumos-accent" />
+              Pengingat Notifikasi HP (FCM)
+            </label>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <select
+                value={reminderVal}
+                onChange={(e) => setReminderVal(e.target.value)}
+                className="min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
+              >
+                {reminderOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+
+              {allDay && reminderVal !== 'none' && (
+                <div className="flex items-center gap-2">
+                  <span className="shrink-0 text-[11px] text-zinc-400">Jam WIB:</span>
+                  <input
+                    type="time"
+                    value={reminderTime}
+                    onChange={(e) => setReminderTime(e.target.value)}
+                    className="min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Location & Description */}
+          <div className="space-y-3">
+            <div>
+              <label className="block text-[11px] font-medium text-zinc-400">
+                Lokasi (Opsional)
+              </label>
+              <input
+                type="text"
+                placeholder="Misal: Ruang B204, Zoom, Lab Komputer..."
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-elevated/70 px-3 text-xs text-zinc-100 placeholder-zinc-500 focus:border-lumos-accent focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-medium text-zinc-400">
+                Catatan / Deskripsi (Opsional)
+              </label>
+              <textarea
+                rows={2}
+                placeholder="Detail materi, link rapat, atau pengingat tambahan..."
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-lumos-line bg-lumos-elevated/70 px-3 py-2.5 text-xs text-zinc-100 placeholder-zinc-500 focus:border-lumos-accent focus:outline-none"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Sticky Footer Actions */}
+        <div className="flex items-center justify-end gap-2 border-t border-lumos-line/60 px-5 py-3.5 pb-safe sm:pb-3.5">
+          <button
+            type="button"
+            disabled={saving}
+            onClick={onClose}
+            className="min-h-11 rounded-xl border border-lumos-line px-4 text-xs font-medium text-zinc-300 hover:bg-lumos-elevated"
+          >
+            Batal
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-lumos-accent px-5 text-xs font-semibold text-lumos-accent-ink shadow-sm transition-colors hover:bg-lumos-accent-soft active:scale-95 disabled:opacity-60"
+          >
+            {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {mode === 'edit' ? 'Simpan Perubahan' : 'Simpan Jadwal'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

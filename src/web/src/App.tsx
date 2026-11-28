@@ -19,14 +19,57 @@ import {
 } from './lib/firestoreMemos';
 import { cn, createMemoId, extractTags, haptic } from './lib/utils';
 
+function parseDeepLink(): {
+  tab: 'stream' | 'calendar' | null;
+  eventId: string | null;
+  date: string | null;
+} {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get('tab');
+    const tab = tabParam === 'calendar' ? 'calendar' : tabParam === 'stream' ? 'stream' : null;
+    return {
+      tab,
+      eventId: params.get('event'),
+      date: params.get('date'),
+    };
+  } catch {
+    return { tab: null, eventId: null, date: null };
+  }
+}
+
 function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
-  const [activeTab, setActiveTab] = useState<'stream' | 'calendar'>('stream');
+  const initialLink = parseDeepLink();
+  const [activeTab, setActiveTab] = useState<'stream' | 'calendar'>(
+    initialLink.tab ?? 'stream',
+  );
+  const [deepLinkEventId, setDeepLinkEventId] = useState<string | null>(initialLink.eventId);
+  const [deepLinkDate, setDeepLinkDate] = useState<string | null>(initialLink.date);
   const [memos, setMemos] = useState<MemoItem[]>([]);
   const [selectedTag, setSelectedTag] = useState<string | undefined>(undefined);
   const [isHydrating, setIsHydrating] = useState(true);
   const [hasPendingWrites, setHasPendingWrites] = useState(false);
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const [syncError, setSyncError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const syncFromUrl = () => {
+      const parsed = parseDeepLink();
+      if (parsed.tab) setActiveTab(parsed.tab);
+      if (parsed.eventId) setDeepLinkEventId(parsed.eventId);
+      if (parsed.date) setDeepLinkDate(parsed.date);
+    };
+    window.addEventListener('popstate', syncFromUrl);
+    return () => window.removeEventListener('popstate', syncFromUrl);
+  }, []);
+
+  const handleConsumeDeepLink = useCallback(() => {
+    setDeepLinkEventId(null);
+    setDeepLinkDate(null);
+    if (window.location.search) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, []);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -146,7 +189,12 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
       />
       <div aria-hidden="true" className="grain pointer-events-none fixed inset-0" />
 
-      <div className="relative z-10 mx-auto flex min-h-dvh w-full max-w-xl flex-col px-4 sm:px-6">
+      <div
+        className={cn(
+          'relative z-10 mx-auto flex min-h-dvh w-full flex-col px-4 transition-[max-width] duration-300 sm:px-6',
+          activeTab === 'calendar' ? 'max-w-xl lg:max-w-6xl' : 'max-w-xl',
+        )}
+      >
         <Header
           status={connection}
           pendingCount={pendingCount}
@@ -219,7 +267,11 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
               />
             </>
           ) : (
-            <CalendarView />
+            <CalendarView
+              deepLinkEventId={deepLinkEventId}
+              deepLinkDate={deepLinkDate}
+              onConsumeDeepLink={handleConsumeDeepLink}
+            />
           )}
         </main>
 
