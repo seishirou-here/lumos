@@ -18,6 +18,8 @@ export interface MemoItem {
   tags?: string[];
   /** Whether the memo has been checked off as completed. */
   completed?: boolean;
+  /** Timestamp when the memo was last edited. */
+  updatedAt?: number;
   /** Timestamp when the memo was marked completed. */
   completedAt?: number;
   /** Whether the memo has been moved to the archive view. */

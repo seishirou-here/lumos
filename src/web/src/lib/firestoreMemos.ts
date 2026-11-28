@@ -15,6 +15,7 @@ import {
 import type { AgyStatus, MemoItem } from '@shared/types';
 
 import { db } from './firebase';
+import { extractTags } from './utils';
 
 const MEMOS_COLLECTION = 'memos';
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
@@ -40,6 +41,7 @@ function toMemoItem(id: string, data: DocumentData, hasPendingWrites: boolean): 
       ? data.tags.filter((t): t is string => typeof t === 'string')
       : undefined,
     completed: Boolean(data.completed),
+    updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : undefined,
     completedAt: typeof data.completedAt === 'number' ? data.completedAt : undefined,
     archived: Boolean(data.archived),
     deletedAt: typeof data.deletedAt === 'number' ? data.deletedAt : undefined,
@@ -113,6 +115,36 @@ export async function createFirestoreMemo(memo: MemoItem): Promise<void> {
   if (typeof memo.agyUpdatedAt === 'number') payload.agyUpdatedAt = memo.agyUpdatedAt;
 
   await setDoc(doc(firestore, MEMOS_COLLECTION, memo.id), payload);
+}
+
+export async function updateFirestoreMemoContent(
+  id: string,
+  nextContent: string,
+  existing: MemoItem,
+): Promise<void> {
+  const trimmed = nextContent.trim();
+  if (!trimmed) throw new Error('Isi memo tidak boleh kosong.');
+
+  const firestore = requireDb();
+  const now = Date.now();
+  const nextTags = extractTags(trimmed);
+  const hasAgy = nextTags.includes('agy');
+
+  const updates: Record<string, unknown> = {
+    content: trimmed,
+    updatedAt: now,
+    tags: nextTags.length > 0 ? nextTags : deleteField(),
+  };
+
+  if (hasAgy && !existing.agyStatus) {
+    updates.agyStatus = 'pending';
+    updates.agyUpdatedAt = now;
+  } else if (!hasAgy && existing.agyStatus === 'pending') {
+    updates.agyStatus = deleteField();
+    updates.agyUpdatedAt = deleteField();
+  }
+
+  await updateDoc(doc(firestore, MEMOS_COLLECTION, id), updates);
 }
 
 export async function toggleFirestoreMemoComplete(id: string, completed: boolean): Promise<void> {

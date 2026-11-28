@@ -11,6 +11,7 @@ interface MemoStreamProps {
   isLoading?: boolean;
   selectedTag?: string;
   onSelectTag?: (tag: string | undefined) => void;
+  onEdit?: (id: string, nextContent: string, memo: MemoItem) => Promise<void> | void;
   onToggleComplete?: (id: string, completed: boolean) => void;
   onArchive?: (id: string, archived: boolean) => void;
   onDelete?: (id: string) => void;
@@ -91,6 +92,7 @@ export function MemoStream({
   isLoading = false,
   selectedTag,
   onSelectTag,
+  onEdit,
   onToggleComplete,
   onArchive,
   onDelete,
@@ -330,6 +332,7 @@ export function MemoStream({
               key={memo.id}
               memo={memo}
               index={index}
+              onEdit={onEdit}
               onToggleComplete={onToggleComplete}
               onArchive={onArchive}
               onDelete={onDelete}

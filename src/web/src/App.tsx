@@ -16,6 +16,7 @@ import {
   softDeleteFirestoreMemo,
   subscribeMemos,
   toggleFirestoreMemoComplete,
+  updateFirestoreMemoContent,
 } from './lib/firestoreMemos';
 import { cn, createMemoId, extractTags, haptic } from './lib/utils';
 
@@ -122,6 +123,10 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
     } catch (error) {
       console.error('Lumos: failed to write memo to Firestore.', error);
     }
+  }, []);
+
+  const handleEditMemo = useCallback(async (id: string, nextContent: string, memo: MemoItem) => {
+    await updateFirestoreMemoContent(id, nextContent, memo);
   }, []);
 
   const handleToggleComplete = useCallback(async (id: string, completed: boolean) => {
@@ -259,6 +264,7 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
                 isLoading={isHydrating}
                 selectedTag={selectedTag}
                 onSelectTag={setSelectedTag}
+                onEdit={handleEditMemo}
                 onToggleComplete={handleToggleComplete}
                 onArchive={handleArchiveMemo}
                 onDelete={handleDeleteMemo}
