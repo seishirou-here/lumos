@@ -1,0 +1,53 @@
+name: Lumos Calendar Reminders (Fallback Cron)
+
+# Optional 24/7 fallback sender when Papa's laptop is asleep/off (Rp 0 on GitHub Actions).
+# To activate: add your Firebase Admin service account JSON as repository secret
+# `FIREBASE_SERVICE_ACCOUNT_JSON`. Until set, this workflow exits cleanly as a no-op.
+# Deduplicated via Firestore `reminderLogs/{dedupId}` so it never double-sends with the laptop watcher.
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-reminders:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check if service account secret is configured
+        id: check_secret
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ]; then
+            echo "FIREBASE_SERVICE_ACCOUNT_JSON secret not set yet — skipping cleanly."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.check_secret.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        if: steps.check_secret.outputs.enabled == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        if: steps.check_secret.outputs.enabled == 'true'
+        run: npm ci
+
+      - name: Build watcher & dispatch due calendar reminders
+        if: steps.check_secret.outputs.enabled == 'true'
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          npm run build:watcher
+          node src/watcher/dist/watcher/src/inbox.js check-reminders --source=github-actions

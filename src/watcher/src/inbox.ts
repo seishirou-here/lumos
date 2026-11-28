@@ -3,6 +3,7 @@ import type { AgyStatus, MemoItem } from '../../shared/types.js';
 import { getFirestoreDb } from './firebase.js';
 import { sendWindowsToast } from './notify.js';
 import { sendPushToAllDevices } from './push.js';
+import { runOneShotReminderCheck } from './reminders.js';
 
 function formatTime(epochMs: number): string {
   return new Date(epochMs).toLocaleString('id-ID', {
@@ -144,12 +145,50 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (command === 'test-calendar-push') {
+    const custom = args.slice(1).join(' ').trim();
+    const result = await sendPushToAllDevices({
+      title: '🔔 Lumos Kalender · Tes Reminder',
+      body: custom || 'Ketuk notifikasi ini untuk langsung membuka tab Kalender Lumos!',
+      url: '/?tab=calendar',
+      tag: 'lumos-calendar-test',
+      priority: 'high',
+    });
+
+    if (result.total === 0) {
+      console.log(
+        'Belum ada HP terdaftar. Buka Lumos di HP → ikon 🔔 di header → "Aktifkan notifikasi".',
+      );
+      return;
+    }
+
+    console.log(
+      `Calendar push terkirim ke ${result.sent}/${result.total} perangkat` +
+        (result.pruned > 0 ? ` (${result.pruned} token kedaluwarsa dihapus)` : '') +
+        '.',
+    );
+    for (const err of result.errors) console.log(`  - ${err}`);
+    if (result.sent === 0) process.exitCode = 1;
+    return;
+  }
+
+  if (command === 'check-reminders') {
+    const sourceArg = args.find((a) => a.startsWith('--source='))?.split('=')[1] ?? 'cli';
+    const res = await runOneShotReminderCheck(sourceArg);
+    console.log(
+      `Reminders checked: ${res.checkedEvents} event(s), due=${res.dueCount}, sent=${res.sentCount}, alreadySent=${res.skippedAlreadySent}.`,
+    );
+    return;
+  }
+
   console.log(`Usage:
   inbox list [--json]
   inbox done <memoId> [note...] [--complete]
   inbox dismiss <memoId> [note...]
   inbox test-toast
-  inbox test-push [message...]`);
+  inbox test-push [message...]
+  inbox test-calendar-push [message...]
+  inbox check-reminders [--source=cli|github-actions]`);
 }
 
 main().catch((error) => {

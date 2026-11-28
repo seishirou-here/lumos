@@ -5,6 +5,7 @@ import type { MemoItem } from '../../shared/types.js';
 
 import { getFirestoreDb, getWatcherDataDir } from './firebase.js';
 import { sendWindowsToast } from './notify.js';
+import { startCalendarReminderLoop } from './reminders.js';
 
 const dataDir = getWatcherDataDir();
 const pidFile = path.join(dataDir, 'watcher.pid');
@@ -148,11 +149,14 @@ async function main(): Promise<void> {
   };
 
   attachListener();
+  const stopReminderLoop = startCalendarReminderLoop(db, log);
+  log('Calendar FCM reminder loop started (30s tick).');
 
   const shutdown = (signal: string) => {
     if (isStopping) return;
     isStopping = true;
     log(`Stopping Lumos #agy watcher (${signal})...`);
+    stopReminderLoop();
     if (reconnectTimer) clearTimeout(reconnectTimer);
     if (unsubscribe) unsubscribe();
     cleanupPid();

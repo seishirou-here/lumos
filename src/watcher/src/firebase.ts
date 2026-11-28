@@ -36,6 +36,7 @@ export function getServiceAccountPath(): string {
 }
 
 export function hasServiceAccount(): boolean {
+  if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim()) return true;
   return fs.existsSync(getServiceAccountPath());
 }
 
@@ -44,16 +45,22 @@ let cachedDb: Firestore | null = null;
 export function getFirestoreDb(): Firestore {
   if (cachedDb) return cachedDb;
 
-  const keyPath = getServiceAccountPath();
-  if (!fs.existsSync(keyPath)) {
-    throw new Error(
-      `Firebase service account tidak ditemukan di: ${keyPath}\n` +
-        'Ikuti langkah 5 di docs/SETUP_FIREBASE.md untuk mengunduh service-account.json.',
-    );
-  }
+  let serviceAccount: ServiceAccount;
+  const envJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
 
-  const raw = fs.readFileSync(keyPath, 'utf8');
-  const serviceAccount = JSON.parse(raw) as ServiceAccount;
+  if (envJson) {
+    serviceAccount = JSON.parse(envJson) as ServiceAccount;
+  } else {
+    const keyPath = getServiceAccountPath();
+    if (!fs.existsSync(keyPath)) {
+      throw new Error(
+        `Firebase service account tidak ditemukan di: ${keyPath}\n` +
+          'Ikuti langkah 5 di docs/SETUP_FIREBASE.md untuk mengunduh service-account.json.',
+      );
+    }
+    const raw = fs.readFileSync(keyPath, 'utf8');
+    serviceAccount = JSON.parse(raw) as ServiceAccount;
+  }
 
   if (getApps().length === 0) {
     initializeApp({ credential: cert(serviceAccount) });
