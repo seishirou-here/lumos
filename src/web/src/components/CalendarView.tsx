@@ -776,6 +776,7 @@ export function CalendarView({
                   draft: { date: todayStr, allDay: true, defaultTagId },
                 })
               }
+              onOpenTagManager={() => setTagManagerState({ open: true })}
             />
           )}
         </div>
@@ -839,6 +840,7 @@ export function CalendarView({
                 draft: { date: todayStr, allDay: true, defaultTagId },
               })
             }
+            onOpenTagManager={() => setTagManagerState({ open: true })}
           />
         )}
       </div>
