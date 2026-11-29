@@ -90,7 +90,6 @@ export function CalendarView({
   const [mobileTagFilter, setMobileTagFilter] = useState<string>('all');
   const [mobileTagsOpen, setMobileTagsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
 
   // Selection & modal/sheet states
   const [selectedOccurrence, setSelectedOccurrence] = useState<CalendarOccurrence | null>(null);
@@ -385,10 +384,47 @@ export function CalendarView({
         </div>
       )}
 
-      {/* ── DESKTOP APPLE CALENDAR TOOLBAR (`>= 1024px`) ──────────────── */}
+      {/* ── TOP ACTION BAR: Add Event (far left) + Edge-to-Edge Search Bar ── */}
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            haptic(8);
+            handleCreateAtDate(selectedDate);
+          }}
+          aria-label="Tambah jadwal baru"
+          className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-2xl bg-lumos-accent px-4 text-xs font-semibold text-lumos-accent-ink shadow-sm transition-colors hover:bg-lumos-accent-soft active:scale-95 sm:text-[13px]"
+        >
+          <Plus className="h-4 w-4 stroke-[2.5]" />
+          <span>Jadwal</span>
+        </button>
+
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+          <input
+            type="text"
+            placeholder="Cari jadwal, lokasi, atau #tag…"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="min-h-11 w-full rounded-2xl border border-lumos-line/80 bg-lumos-surface/85 pl-10 pr-10 text-sm text-zinc-100 placeholder-zinc-500 shadow-panel backdrop-blur-xl transition-colors focus:border-lumos-accent focus:outline-none"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Hapus pencarian"
+              className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full text-zinc-400 hover:bg-lumos-elevated hover:text-zinc-100"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* ── DESKTOP APPLE CALENDAR NAVIGATION & VIEW BAR (`>= 1024px`) ──── */}
       <div className="hidden items-center justify-between gap-3 rounded-2xl border border-lumos-line/70 bg-lumos-surface/85 px-4 py-2.5 shadow-panel backdrop-blur-xl lg:flex">
-        {/* Left: Sidebar Toggle + Period Navigation + Title */}
-        <div className="flex min-w-0 items-center gap-2">
+        {/* Left: Sidebar Toggle + Unified Month Navigation & Today */}
+        <div className="flex min-w-0 items-center gap-2.5">
           <button
             type="button"
             onClick={() => {
@@ -398,7 +434,7 @@ export function CalendarView({
             aria-label="Toggle sidebar"
             title={sidebarOpen ? 'Sembunyikan sidebar' : 'Tampilkan sidebar'}
             className={cn(
-              'grid h-9 w-9 shrink-0 place-items-center rounded-xl border transition-colors',
+              'grid h-10 w-10 shrink-0 place-items-center rounded-xl border transition-colors',
               sidebarOpen
                 ? 'border-lumos-accent/35 bg-lumos-accent/10 text-lumos-accent'
                 : 'border-lumos-line bg-lumos-elevated/60 text-zinc-400 hover:text-zinc-200',
@@ -407,40 +443,48 @@ export function CalendarView({
             <PanelLeft className="h-4 w-4" />
           </button>
 
-          {desktopView !== 'timeline' && (
-            <div className="flex items-center gap-1">
+          {desktopView === 'timeline' ? (
+            <h2 className="truncate text-xl font-bold tracking-tight text-zinc-50">
+              Timeline Agenda
+            </h2>
+          ) : (
+            <div className="flex min-w-0 items-center gap-2 rounded-xl border border-lumos-line/70 bg-lumos-elevated/45 p-1">
               <button
                 type="button"
                 onClick={() => handleNavigate(-1, false)}
                 aria-label="Periode sebelumnya"
-                className="grid h-9 w-9 place-items-center rounded-xl border border-lumos-line bg-lumos-elevated/60 text-zinc-300 transition-colors hover:border-lumos-accent/40 hover:text-zinc-100 active:scale-95"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-zinc-300 transition-colors hover:bg-lumos-surface hover:text-zinc-50 active:scale-95"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
-              <button
-                type="button"
-                onClick={handleJumpToday}
-                className="min-h-9 rounded-xl border border-lumos-line bg-lumos-elevated/60 px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-lumos-accent/40 hover:text-lumos-accent active:scale-95"
-              >
-                Hari Ini
-              </button>
+
+              <h2 className="min-w-[175px] truncate px-1 text-center text-lg font-bold tracking-tight text-zinc-50 xl:text-xl">
+                {desktopTitle}
+              </h2>
+
               <button
                 type="button"
                 onClick={() => handleNavigate(1, false)}
                 aria-label="Periode berikutnya"
-                className="grid h-9 w-9 place-items-center rounded-xl border border-lumos-line bg-lumos-elevated/60 text-zinc-300 transition-colors hover:border-lumos-accent/40 hover:text-zinc-100 active:scale-95"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-zinc-300 transition-colors hover:bg-lumos-surface hover:text-zinc-50 active:scale-95"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
+
+              <span className="h-5 w-px bg-lumos-line/80" aria-hidden="true" />
+
+              <button
+                type="button"
+                onClick={handleJumpToday}
+                className="min-h-9 shrink-0 rounded-lg px-3 text-xs font-semibold text-lumos-accent transition-colors hover:bg-lumos-accent/15 active:scale-95"
+              >
+                Hari Ini
+              </button>
             </div>
           )}
-
-          <h2 className="ml-1 truncate text-base font-semibold tracking-tight text-zinc-100">
-            {desktopView === 'timeline' ? 'Timeline Agenda' : desktopTitle}
-          </h2>
         </div>
 
-        {/* Center: Apple Segmented View Switcher */}
+        {/* Right: Apple Segmented View Switcher */}
         <div
           role="tablist"
           aria-label="Mode tampilan kalender desktop"
@@ -466,7 +510,7 @@ export function CalendarView({
                   setDesktopView(tab.id);
                 }}
                 className={cn(
-                  'min-h-8 rounded-lg px-3.5 font-medium transition-all',
+                  'min-h-9 rounded-lg px-4 font-medium transition-all',
                   active
                     ? 'bg-lumos-accent/20 text-lumos-accent shadow-sm'
                     : 'text-zinc-400 hover:text-zinc-200',
@@ -477,140 +521,50 @@ export function CalendarView({
             );
           })}
         </div>
-
-        {/* Right: Quick Search + Primary Add Event */}
-        <div className="flex shrink-0 items-center gap-2">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
-            <input
-              type="text"
-              placeholder="Cari jadwal…"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="h-9 w-44 rounded-xl border border-lumos-line bg-lumos-elevated/60 pl-8 pr-7 text-xs text-zinc-100 placeholder-zinc-500 transition-all focus:w-52 focus:border-lumos-accent focus:outline-none"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="Hapus pencarian"
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              haptic(8);
-              handleCreateAtDate(selectedDate);
-            }}
-            className="flex min-h-9 items-center gap-1.5 rounded-xl bg-lumos-accent px-3.5 text-xs font-semibold text-lumos-accent-ink shadow-sm transition-colors hover:bg-lumos-accent-soft active:scale-95"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Jadwal</span>
-          </button>
-        </div>
       </div>
 
       {/* ── MOBILE iOS APPLE CALENDAR HEADER (`< 1024px`) ────────────── */}
       <div className="flex flex-col gap-2.5 lg:hidden">
-        {/* Row 1: Period Nav + Today + Search + Add (≥44px touch targets) */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-1">
-            {mobileView !== 'timeline' && (
+        {/* Unified Month Navigation + Hari Ini in 1 spacious div */}
+        {mobileView !== 'timeline' && (
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-lumos-line/70 bg-lumos-surface/85 p-1.5 shadow-panel backdrop-blur-xl">
+            <div className="flex min-w-0 flex-1 items-center gap-1">
               <button
                 type="button"
                 onClick={() => handleNavigate(-1, true)}
                 aria-label="Bulan sebelumnya"
-                className="grid h-11 w-10 shrink-0 place-items-center rounded-xl border border-lumos-line bg-lumos-surface/80 text-zinc-300 active:scale-95"
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-lumos-line/80 bg-lumos-elevated/60 text-zinc-200 active:scale-95"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
-            )}
-            <h2 className="truncate px-1 text-[15px] font-semibold tracking-tight text-zinc-100">
-              {mobileView === 'timeline' ? 'Timeline' : mobileTitle}
-            </h2>
-            {mobileView !== 'timeline' && (
+
+              <h2 className="min-w-0 flex-1 truncate px-1 text-center text-lg font-bold tracking-tight text-zinc-50">
+                {mobileTitle}
+              </h2>
+
               <button
                 type="button"
                 onClick={() => handleNavigate(1, true)}
                 aria-label="Bulan berikutnya"
-                className="grid h-11 w-10 shrink-0 place-items-center rounded-xl border border-lumos-line bg-lumos-surface/80 text-zinc-300 active:scale-95"
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-lumos-line/80 bg-lumos-elevated/60 text-zinc-200 active:scale-95"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
-            )}
-          </div>
+            </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            {mobileView !== 'timeline' && (
-              <button
-                type="button"
-                onClick={handleJumpToday}
-                className="min-h-11 rounded-xl border border-lumos-line bg-lumos-surface/80 px-3 text-xs font-medium text-zinc-200 active:scale-95"
-              >
-                Hari Ini
-              </button>
-            )}
+            <span className="h-6 w-px shrink-0 bg-lumos-line/70" aria-hidden="true" />
+
             <button
               type="button"
-              onClick={() => {
-                haptic(6);
-                setMobileSearchOpen((v) => !v);
-              }}
-              aria-label="Cari jadwal"
-              className={cn(
-                'grid h-11 w-11 place-items-center rounded-xl border transition-colors active:scale-95',
-                mobileSearchOpen || searchQuery
-                  ? 'border-lumos-accent/45 bg-lumos-accent/15 text-lumos-accent'
-                  : 'border-lumos-line bg-lumos-surface/80 text-zinc-300',
-              )}
+              onClick={handleJumpToday}
+              className="min-h-10 shrink-0 rounded-xl border border-lumos-accent/35 bg-lumos-accent/12 px-3 text-xs font-semibold text-lumos-accent active:scale-95"
             >
-              <Search className="h-4 w-4" />
+              Hari Ini
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                haptic(8);
-                handleCreateAtDate(selectedDate);
-              }}
-              aria-label="Tambah jadwal baru"
-              className="grid h-11 w-11 place-items-center rounded-xl bg-lumos-accent text-lumos-accent-ink shadow-sm active:scale-95"
-            >
-              <Plus className="h-5 w-5" />
-            </button>
-          </div>
-        </div>
-
-        {/* Optional Mobile Search Bar */}
-        {mobileSearchOpen && (
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
-            <input
-              type="text"
-              autoFocus
-              placeholder="Cari judul, lokasi, atau #tag…"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="min-h-11 w-full rounded-xl border border-lumos-line bg-lumos-surface pl-9 pr-9 text-sm text-zinc-100 placeholder-zinc-500 focus:border-lumos-accent focus:outline-none"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="Hapus pencarian"
-                className="absolute right-2.5 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full text-zinc-400"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            )}
           </div>
         )}
 
-        {/* Row 2: 40px Segmented Switcher (`Bulan | Agenda | Timeline`) */}
+        {/* 40px Segmented Switcher (`Bulan | Agenda | Timeline`) */}
         <div
           role="tablist"
           aria-label="Mode tampilan kalender mobile"
@@ -647,123 +601,109 @@ export function CalendarView({
           })}
         </div>
 
-        {/* Row 3: Collapsible Mobile Tag Filter Drawer */}
+        {/* 1 Single Collapsible Mobile Tag Element */}
         {mobileView !== 'timeline' && (() => {
           const activeMobileTag =
             mobileTagFilter !== 'all' ? tagMap.get(mobileTagFilter) ?? null : null;
           const activeMobileSw = activeMobileTag ? getSwatch(activeMobileTag.color) : null;
           return (
-            <div className="rounded-2xl border border-lumos-line/70 bg-lumos-surface/80 p-2">
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  aria-expanded={mobileTagsOpen}
-                  onClick={() => {
-                    haptic(6);
-                    setMobileTagsOpen((v) => !v);
-                  }}
-                  className={cn(
-                    'flex min-h-9 flex-1 items-center justify-between gap-2 rounded-xl px-2.5 text-xs font-medium transition-colors',
-                    activeMobileTag && activeMobileSw
-                      ? activeMobileSw.chipActive
-                      : 'text-zinc-300 hover:bg-lumos-elevated/60',
-                  )}
-                >
-                  <span className="flex items-center gap-2 truncate">
-                    {activeMobileTag && activeMobileSw ? (
-                      <>
-                        <span className={cn('h-2 w-2 shrink-0 rounded-full', activeMobileSw.dot)} />
-                        <span className="font-semibold">#{activeMobileTag.name}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Tag className="h-3.5 w-3.5 shrink-0 text-lumos-accent" />
-                        <span>Filter Tag</span>
-                        <span className="rounded-full bg-zinc-800 px-1.5 py-0.5 text-[10px] tabular-nums text-zinc-400">
-                          {tags.length}
-                        </span>
-                      </>
-                    )}
-                  </span>
-                  <ChevronDown
-                    className={cn(
-                      'h-4 w-4 shrink-0 opacity-75 transition-transform duration-150',
-                      mobileTagsOpen && 'rotate-180',
-                    )}
-                  />
-                </button>
-
-                {mobileTagFilter !== 'all' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      haptic(6);
-                      setMobileTagFilter('all');
-                    }}
-                    aria-label="Reset filter tag"
-                    className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-lumos-line text-zinc-400 hover:text-zinc-100 active:scale-95"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
+            <div className="rounded-2xl border border-lumos-line/70 bg-lumos-surface/80 p-1.5">
+              <button
+                type="button"
+                aria-expanded={mobileTagsOpen}
+                onClick={() => {
+                  haptic(6);
+                  setMobileTagsOpen((v) => !v);
+                }}
+                className={cn(
+                  'flex min-h-10 w-full items-center justify-between gap-2 rounded-xl px-3 text-xs font-medium transition-colors',
+                  activeMobileTag && activeMobileSw
+                    ? activeMobileSw.chipActive
+                    : 'text-zinc-300 hover:bg-lumos-elevated/60',
                 )}
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    haptic(8);
-                    setTagManagerState({ open: true });
-                  }}
-                  aria-label="Kelola tag kalender"
-                  className="flex min-h-9 shrink-0 items-center gap-1 rounded-xl border border-dashed border-lumos-line-strong px-2.5 text-xs font-medium text-zinc-300 active:scale-95"
-                >
-                  <Settings2 className="h-3.5 w-3.5 text-lumos-accent" />
-                  <span>Kelola</span>
-                </button>
-              </div>
+              >
+                <span className="flex items-center gap-2 truncate">
+                  {activeMobileTag && activeMobileSw ? (
+                    <>
+                      <span className={cn('h-2 w-2 shrink-0 rounded-full', activeMobileSw.dot)} />
+                      <span className="font-semibold">Tag: #{activeMobileTag.name}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Tag className="h-3.5 w-3.5 shrink-0 text-lumos-accent" />
+                      <span>Tags</span>
+                      <span className="rounded-full bg-zinc-800 px-1.5 py-0.5 text-[10px] tabular-nums text-zinc-400">
+                        {tags.length}
+                      </span>
+                    </>
+                  )}
+                </span>
+                <ChevronDown
+                  className={cn(
+                    'h-4 w-4 shrink-0 opacity-75 transition-transform duration-150',
+                    mobileTagsOpen && 'rotate-180',
+                  )}
+                />
+              </button>
 
               {mobileTagsOpen && (
-                <div className="mt-2 flex flex-wrap gap-1.5 border-t border-lumos-line/50 pt-2 animate-fade-in">
+                <div className="mt-2 space-y-2.5 border-t border-lumos-line/50 px-1.5 pb-1.5 pt-2.5 animate-fade-in">
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        haptic(6);
+                        setMobileTagFilter('all');
+                        setMobileTagsOpen(false);
+                      }}
+                      className={cn(
+                        'flex min-h-9 items-center rounded-full border px-3.5 text-xs font-medium transition-colors active:scale-95',
+                        mobileTagFilter === 'all'
+                          ? 'border-lumos-accent/40 bg-lumos-accent/15 text-lumos-accent'
+                          : 'border-lumos-line bg-lumos-elevated/60 text-zinc-400',
+                      )}
+                    >
+                      Semua
+                    </button>
+
+                    {tags.map((tag) => {
+                      const sw = getSwatch(tag.color);
+                      const active = mobileTagFilter === tag.id;
+                      return (
+                        <button
+                          key={tag.id}
+                          type="button"
+                          onClick={() => {
+                            haptic(6);
+                            setMobileTagFilter(active ? 'all' : tag.id);
+                            setMobileTagsOpen(false);
+                          }}
+                          className={cn(
+                            'flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors active:scale-95',
+                            active
+                              ? sw.chipActive
+                              : 'border-lumos-line bg-lumos-elevated/50 text-zinc-300',
+                          )}
+                        >
+                          <span className={cn('h-2 w-2 rounded-full', sw.dot)} />
+                          <span>#{tag.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
                   <button
                     type="button"
                     onClick={() => {
-                      haptic(6);
-                      setMobileTagFilter('all');
+                      haptic(8);
                       setMobileTagsOpen(false);
+                      setTagManagerState({ open: true });
                     }}
-                    className={cn(
-                      'flex min-h-9 items-center rounded-full border px-3.5 text-xs font-medium transition-colors active:scale-95',
-                      mobileTagFilter === 'all'
-                        ? 'border-lumos-accent/40 bg-lumos-accent/15 text-lumos-accent'
-                        : 'border-lumos-line bg-lumos-elevated/60 text-zinc-400',
-                    )}
+                    className="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-lumos-line-strong bg-lumos-elevated/40 text-xs font-medium text-zinc-300 active:scale-[0.98]"
                   >
-                    Semua
+                    <Settings2 className="h-3.5 w-3.5 text-lumos-accent" />
+                    <span>Kelola Tag &amp; Libur RI</span>
                   </button>
-
-                  {tags.map((tag) => {
-                    const sw = getSwatch(tag.color);
-                    const active = mobileTagFilter === tag.id;
-                    return (
-                      <button
-                        key={tag.id}
-                        type="button"
-                        onClick={() => {
-                          haptic(6);
-                          setMobileTagFilter(active ? 'all' : tag.id);
-                          setMobileTagsOpen(false);
-                        }}
-                        className={cn(
-                          'flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors active:scale-95',
-                          active
-                            ? sw.chipActive
-                            : 'border-lumos-line bg-lumos-elevated/50 text-zinc-300',
-                        )}
-                      >
-                        <span className={cn('h-2 w-2 rounded-full', sw.dot)} />
-                        <span>#{tag.name}</span>
-                      </button>
-                    );
-                  })}
                 </div>
               )}
             </div>

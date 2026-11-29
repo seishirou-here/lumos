@@ -5,9 +5,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Pencil,
-  Plus,
   Repeat,
   Settings2,
+  Tag,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -167,30 +167,36 @@ export function CalendarSidebar({
         </div>
       </div>
 
-      {/* Apple Calendar Style Collapsible Tag Checklist + CRUD Shortcut */}
-      <div className="rounded-2xl border border-lumos-line/70 bg-lumos-surface/80 p-3 shadow-panel backdrop-blur-xl">
-        <div className="flex items-center justify-between gap-1.5">
-          <button
-            type="button"
-            aria-expanded={tagsOpen}
-            onClick={() => {
-              haptic(6);
-              setTagsOpen((v) => !v);
-            }}
-            className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg py-0.5 text-left"
-          >
-            <ChevronDown
-              className={cn(
-                'h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform duration-150',
-                !tagsOpen && '-rotate-90',
-              )}
-            />
-            <h3 className="truncate text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
-              Tag ({tags.length - hiddenTagIds.size}/{tags.length})
-            </h3>
-          </button>
+      {/* 1 Single Collapsible Tag Checklist + CRUD Drawer */}
+      <div className="rounded-2xl border border-lumos-line/70 bg-lumos-surface/80 p-2 shadow-panel backdrop-blur-xl">
+        <button
+          type="button"
+          aria-expanded={tagsOpen}
+          onClick={() => {
+            haptic(6);
+            setTagsOpen((v) => !v);
+          }}
+          className="flex min-h-9 w-full items-center justify-between gap-2 rounded-xl px-2 text-left transition-colors hover:bg-lumos-elevated/60"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <Tag className="h-3.5 w-3.5 shrink-0 text-lumos-accent" />
+            <span className="truncate text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-300">
+              Tags
+            </span>
+            <span className="rounded-full bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-zinc-400">
+              {tags.length - hiddenTagIds.size}/{tags.length}
+            </span>
+          </span>
+          <ChevronDown
+            className={cn(
+              'h-4 w-4 shrink-0 text-zinc-400 transition-transform duration-150',
+              tagsOpen && 'rotate-180',
+            )}
+          />
+        </button>
 
-          <div className="flex items-center gap-1">
+        {tagsOpen && (
+          <div className="mt-2 border-t border-lumos-line/50 px-1 pb-1 pt-2 animate-fade-in">
             {hiddenTagIds.size > 0 && (
               <button
                 type="button"
@@ -198,57 +204,11 @@ export function CalendarSidebar({
                   haptic(6);
                   onShowAllTags();
                 }}
-                className="rounded-md px-1.5 py-0.5 text-[10px] font-medium text-lumos-accent hover:bg-lumos-accent/10"
+                className="mb-1.5 w-full rounded-lg bg-lumos-accent/10 py-1 text-[11px] font-medium text-lumos-accent hover:bg-lumos-accent/15"
               >
-                Semua
+                Tampilkan semua tag
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                haptic(8);
-                onOpenTagManager();
-              }}
-              title="Kelola & tambah tag kalender"
-              className="flex h-7 items-center gap-1 rounded-lg border border-lumos-line bg-lumos-elevated/70 px-2 text-[11px] font-medium text-zinc-300 transition-colors hover:border-lumos-accent/40 hover:text-lumos-accent"
-            >
-              <Plus className="h-3 w-3" />
-              <span>Tag</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Compact Color Dot Summary when Collapsed */}
-        {!tagsOpen && (
-          <button
-            type="button"
-            onClick={() => {
-              haptic(6);
-              setTagsOpen(true);
-            }}
-            className="mt-2 flex w-full flex-wrap items-center gap-1.5 rounded-xl bg-lumos-elevated/45 px-2.5 py-2 text-left transition-colors hover:bg-lumos-elevated/80"
-          >
-            {tags.map((tag) => {
-              const sw = getSwatch(tag.color);
-              const isVisible = !hiddenTagIds.has(tag.id);
-              return (
-                <span
-                  key={tag.id}
-                  className={cn(
-                    'inline-flex items-center gap-1 text-[10.5px] font-medium',
-                    isVisible ? 'text-zinc-300' : 'text-zinc-600 line-through',
-                  )}
-                >
-                  <span className={cn('h-2 w-2 rounded-full', sw.dot, !isVisible && 'opacity-30')} />
-                  #{tag.name}
-                </span>
-              );
-            })}
-          </button>
-        )}
-
-        {tagsOpen && (
-          <div className="mt-2.5 animate-fade-in">
             <div className="space-y-1">
               {tags.map((tag) => {
                 const swatch = getSwatch(tag.color);
