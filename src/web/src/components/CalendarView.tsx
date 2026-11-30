@@ -62,23 +62,39 @@ type DesktopViewMode = 'month' | 'week' | 'day' | 'timeline';
 type MobileViewMode = 'month' | 'agenda' | 'timeline';
 
 interface CalendarViewProps {
+  /** Shared calendar events & tags hydrated at workspace level (falls back to local subscription if omitted). */
+  sharedEvents?: CalendarEventItem[];
+  sharedTags?: CalendarTagItem[];
+  sharedSyncError?: string | null;
   /** Optional event ID opened from an FCM notification deep-link (`/?tab=calendar&event=<id>`). */
   deepLinkEventId?: string | null;
   /** Optional occurrence date from deep-link (`&date=YYYY-MM-DD`). */
   deepLinkDate?: string | null;
   onConsumeDeepLink?: () => void;
+  /** Optional pre-filled event draft (e.g., from Memo -> Kalender or TodayView "+ Jadwal"). */
+  pendingDraft?: EventDraftInitial | null;
+  onConsumeDraft?: () => void;
 }
 
 export function CalendarView({
+  sharedEvents,
+  sharedTags,
+  sharedSyncError,
   deepLinkEventId,
   deepLinkDate,
   onConsumeDeepLink,
+  pendingDraft,
+  onConsumeDraft,
 }: CalendarViewProps) {
   const todayStr = useMemo(() => formatLocalDate(new Date()), []);
 
-  const [events, setEvents] = useState<CalendarEventItem[]>([]);
-  const [tags, setTags] = useState<CalendarTagItem[]>(DEFAULT_CALENDAR_TAGS);
-  const [syncError, setSyncError] = useState<string | null>(null);
+  const [localEvents, setLocalEvents] = useState<CalendarEventItem[]>([]);
+  const [localTags, setLocalTags] = useState<CalendarTagItem[]>(DEFAULT_CALENDAR_TAGS);
+  const [localSyncError, setLocalSyncError] = useState<string | null>(null);
+
+  const events = sharedEvents ?? localEvents;
+  const tags = sharedTags ?? localTags;
+  const syncError = sharedSyncError ?? localSyncError;
 
   const [desktopView, setDesktopView] = useState<DesktopViewMode>('month');
   const [mobileView, setMobileView] = useState<MobileViewMode>('month');
@@ -103,21 +119,22 @@ export function CalendarView({
     open: false,
   });
 
-  // Subscribe to Firestore events & tags
+  // Subscribe to Firestore events & tags only if not provided by parent workspace
   useEffect(() => {
+    if (sharedEvents !== undefined && sharedTags !== undefined) return;
     const unsubEvents = subscribeCalendarEvents(
       (cloudEvents) => {
-        setEvents(cloudEvents);
-        setSyncError(null);
+        setLocalEvents(cloudEvents);
+        setLocalSyncError(null);
       },
       (err) => {
         console.error('Lumos Calendar: failed to subscribe to events:', err);
-        setSyncError(err.message);
+        setLocalSyncError(err.message);
       },
     );
     const unsubTags = subscribeCalendarTags(
       (cloudTags) => {
-        setTags(cloudTags);
+        setLocalTags(cloudTags);
       },
       (err) => {
         console.error('Lumos Calendar: failed to subscribe to tags:', err);
@@ -127,7 +144,16 @@ export function CalendarView({
       unsubEvents();
       unsubTags();
     };
-  }, []);
+  }, [sharedEvents, sharedTags]);
+
+  // Open pre-filled create sheet when promoted from a Memo or TodayView
+  useEffect(() => {
+    if (!pendingDraft) return;
+    setAnchorDate(pendingDraft.date);
+    setSelectedDate(pendingDraft.date);
+    setSheetState({ kind: 'create', draft: pendingDraft });
+    onConsumeDraft?.();
+  }, [pendingDraft, onConsumeDraft]);
 
   const tagMap = useMemo(() => {
     const map = new Map<string, CalendarTagItem>();

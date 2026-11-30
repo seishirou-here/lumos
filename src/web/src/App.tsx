@@ -1,13 +1,27 @@
-import { Calendar as CalendarIcon, MessageSquareText } from 'lucide-react';
+import { Calendar as CalendarIcon, MessageSquareText, Sun } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 
-import type { MemoItem } from '@shared/types';
+import { buildScheduleDraftFromMemo } from '@shared/memoDateParser';
+import { formatLocalDate } from '@shared/recurrence';
+import type {
+  CalendarEventItem,
+  CalendarOccurrence,
+  CalendarTagItem,
+  MemoItem,
+} from '@shared/types';
 
 import { AuthGate } from './components/AuthGate';
 import { CalendarView } from './components/CalendarView';
+import type { EventDraftInitial } from './components/calendar/EventModalSheet';
 import { Composer } from './components/Composer';
 import { Header, type ConnectionStatus } from './components/Header';
 import { MemoStream } from './components/MemoStream';
+import { TodayView } from './components/TodayView';
+import { DEFAULT_CALENDAR_TAGS } from './lib/calendarColors';
+import {
+  subscribeCalendarEvents,
+  subscribeCalendarTags,
+} from './lib/firestoreCalendar';
 import {
   createFirestoreMemo,
   emptyFirestoreTrash,
@@ -22,15 +36,24 @@ import {
 } from './lib/firestoreMemos';
 import { cn, createMemoId, extractTags, haptic } from './lib/utils';
 
+type WorkspaceTab = 'today' | 'stream' | 'calendar';
+
 function parseDeepLink(): {
-  tab: 'stream' | 'calendar' | null;
+  tab: WorkspaceTab | null;
   eventId: string | null;
   date: string | null;
 } {
   try {
     const params = new URLSearchParams(window.location.search);
     const tabParam = params.get('tab');
-    const tab = tabParam === 'calendar' ? 'calendar' : tabParam === 'stream' ? 'stream' : null;
+    const tab: WorkspaceTab | null =
+      tabParam === 'calendar'
+        ? 'calendar'
+        : tabParam === 'stream' || tabParam === 'memos'
+          ? 'stream'
+          : tabParam === 'today'
+            ? 'today'
+            : null;
     return {
       tab,
       eventId: params.get('event'),
@@ -43,12 +66,16 @@ function parseDeepLink(): {
 
 function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const initialLink = parseDeepLink();
-  const [activeTab, setActiveTab] = useState<'stream' | 'calendar'>(
-    initialLink.tab ?? 'stream',
-  );
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>(initialLink.tab ?? 'today');
   const [deepLinkEventId, setDeepLinkEventId] = useState<string | null>(initialLink.eventId);
   const [deepLinkDate, setDeepLinkDate] = useState<string | null>(initialLink.date);
+  const [pendingCalendarDraft, setPendingCalendarDraft] = useState<EventDraftInitial | null>(null);
+
   const [memos, setMemos] = useState<MemoItem[]>([]);
+  const [calendarEvents, setCalendarEvents] = useState<CalendarEventItem[]>([]);
+  const [calendarTags, setCalendarTags] = useState<CalendarTagItem[]>(DEFAULT_CALENDAR_TAGS);
+  const [calendarSyncError, setCalendarSyncError] = useState<string | null>(null);
+
   const [selectedTag, setSelectedTag] = useState<string | undefined>(undefined);
   const [isHydrating, setIsHydrating] = useState(true);
   const [hasPendingWrites, setHasPendingWrites] = useState(false);
@@ -74,6 +101,10 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
     }
   }, []);
 
+  const handleConsumeCalendarDraft = useCallback(() => {
+    setPendingCalendarDraft(null);
+  }, []);
+
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);
@@ -87,7 +118,7 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
   }, []);
 
   useEffect(() => {
-    const unsubscribe = subscribeMemos(
+    const unsubMemos = subscribeMemos(
       (cloudMemos, pendingWrites) => {
         setMemos(cloudMemos);
         setHasPendingWrites(pendingWrites);
@@ -101,7 +132,31 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
       },
     );
 
-    return () => unsubscribe();
+    const unsubEvents = subscribeCalendarEvents(
+      (cloudEvents) => {
+        setCalendarEvents(cloudEvents);
+        setCalendarSyncError(null);
+      },
+      (error) => {
+        console.error('Lumos Calendar: failed to subscribe to events.', error);
+        setCalendarSyncError(error.message);
+      },
+    );
+
+    const unsubTags = subscribeCalendarTags(
+      (cloudTags) => {
+        setCalendarTags(cloudTags);
+      },
+      (error) => {
+        console.error('Lumos Calendar: failed to subscribe to tags.', error);
+      },
+    );
+
+    return () => {
+      unsubMemos();
+      unsubEvents();
+      unsubTags();
+    };
   }, []);
 
   const handleDump = useCallback(async (content: string) => {
@@ -187,6 +242,38 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
     }
   }, []);
 
+  const handlePromoteMemoToCalendar = useCallback(
+    (memo: MemoItem) => {
+      const todayWib = formatLocalDate(new Date(), 'Asia/Jakarta');
+      const draft = buildScheduleDraftFromMemo(
+        memo,
+        todayWib,
+        calendarTags.map((t) => t.id),
+      );
+      setPendingCalendarDraft({
+        date: draft.startDate,
+        startTime: draft.startTime ?? undefined,
+        allDay: draft.allDay,
+        title: draft.title,
+        description: draft.description,
+        tags: draft.tags,
+      });
+      setActiveTab('calendar');
+    },
+    [calendarTags],
+  );
+
+  const handleOpenNewEventForDate = useCallback((dateStr: string) => {
+    setPendingCalendarDraft({ date: dateStr, allDay: false, startTime: '09:00' });
+    setActiveTab('calendar');
+  }, []);
+
+  const handleOpenCalendarEvent = useCallback((occ: CalendarOccurrence) => {
+    setDeepLinkEventId(occ.eventId);
+    setDeepLinkDate(occ.occurrenceDate);
+    setActiveTab('calendar');
+  }, []);
+
   const pendingCount = memos.reduce(
     (count, memo) => (memo.status === 'synced' ? count : count + 1),
     0,
@@ -215,7 +302,11 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
       <div
         className={cn(
           'relative z-10 mx-auto flex min-h-dvh w-full flex-col px-4 transition-[max-width] duration-300 sm:px-6',
-          activeTab === 'calendar' ? 'max-w-xl lg:max-w-[1380px]' : 'max-w-xl',
+          activeTab === 'calendar'
+            ? 'max-w-xl lg:max-w-[1380px]'
+            : activeTab === 'today'
+              ? 'max-w-xl lg:max-w-4xl'
+              : 'max-w-xl',
         )}
       >
         <Header
@@ -236,14 +327,15 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
           </div>
         )}
 
-        {/* View Switcher: Stream vs Calendar (full-width, 44px touch targets) */}
+        {/* Primary 3-Tab Switcher: Hari Ini | Memos | Kalender (44px touch targets) */}
         <div
           role="tablist"
           aria-label="Tampilan"
-          className="mb-4 grid grid-cols-2 gap-1 rounded-2xl border border-lumos-line/60 bg-lumos-surface/80 p-1 shadow-sm backdrop-blur-md sm:mx-auto sm:w-80"
+          className="mb-4 grid grid-cols-3 gap-1 rounded-2xl border border-lumos-line/60 bg-lumos-surface/80 p-1 shadow-sm backdrop-blur-md sm:mx-auto sm:w-[420px]"
         >
           {(
             [
+              { id: 'today', label: 'Hari Ini', Icon: Sun },
               { id: 'stream', label: 'Memos', Icon: MessageSquareText },
               { id: 'calendar', label: 'Kalender', Icon: CalendarIcon },
             ] as const
@@ -260,13 +352,13 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
                   setActiveTab(id);
                 }}
                 className={cn(
-                  'flex min-h-11 items-center justify-center gap-2 rounded-xl border text-sm font-medium transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97]',
+                  'flex min-h-11 items-center justify-center gap-1.5 rounded-xl border text-[13px] font-medium transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] sm:text-sm',
                   isActive
                     ? 'border-lumos-accent/30 bg-lumos-accent/15 text-lumos-accent shadow-sm'
                     : 'border-transparent text-zinc-400 hover:text-zinc-200 active:bg-lumos-elevated',
                 )}
               >
-                <Icon className="h-4 w-4" aria-hidden="true" />
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{label}</span>
               </button>
             );
@@ -274,7 +366,29 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
         </div>
 
         <main className="flex-1">
-          {activeTab === 'stream' ? (
+          {activeTab === 'today' ? (
+            <TodayView
+              memos={memos}
+              events={calendarEvents}
+              tags={calendarTags}
+              agyPendingCount={agyPendingCount}
+              isHydrating={isHydrating}
+              onQuickDump={handleDump}
+              onEditMemo={handleEditMemo}
+              onTogglePin={handleTogglePin}
+              onToggleComplete={handleToggleComplete}
+              onArchiveMemo={handleArchiveMemo}
+              onDeleteMemo={handleDeleteMemo}
+              onPromoteToCalendar={handlePromoteMemoToCalendar}
+              onOpenNewEvent={handleOpenNewEventForDate}
+              onOpenCalendarEvent={handleOpenCalendarEvent}
+              onGoToMemos={(tag) => {
+                setSelectedTag(tag);
+                setActiveTab('stream');
+              }}
+              onGoToCalendar={() => setActiveTab('calendar')}
+            />
+          ) : activeTab === 'stream' ? (
             <>
               <Composer onSubmit={handleDump} />
               <MemoStream
@@ -290,13 +404,19 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
                 onRestore={handleRestoreMemo}
                 onPermanentDelete={handlePermanentDeleteMemo}
                 onEmptyTrash={handleEmptyTrash}
+                onPromoteToCalendar={handlePromoteMemoToCalendar}
               />
             </>
           ) : (
             <CalendarView
+              sharedEvents={calendarEvents}
+              sharedTags={calendarTags}
+              sharedSyncError={calendarSyncError}
               deepLinkEventId={deepLinkEventId}
               deepLinkDate={deepLinkDate}
               onConsumeDeepLink={handleConsumeDeepLink}
+              pendingDraft={pendingCalendarDraft}
+              onConsumeDraft={handleConsumeCalendarDraft}
             />
           )}
         </main>

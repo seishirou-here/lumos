@@ -43,6 +43,9 @@ export interface EventDraftInitial {
   startTime?: string;
   allDay?: boolean;
   defaultTagId?: string;
+  title?: string;
+  description?: string;
+  tags?: string[];
 }
 
 const REMINDER_OPTIONS_TIMED: Array<{ value: string; label: string }> = [
@@ -421,7 +424,7 @@ export function EventModalSheet({
   const parsedStart = sourceEvent ? parseEventDateTime(sourceEvent.start) : null;
   const parsedEnd = sourceEvent?.end ? parseEventDateTime(sourceEvent.end) : null;
 
-  const [title, setTitle] = useState(sourceEvent?.title ?? '');
+  const [title, setTitle] = useState(sourceEvent?.title ?? draftInitial?.title ?? '');
   const [allDay, setAllDay] = useState(() => {
     if (mode === 'edit' && sourceEvent) return sourceEvent.allDay !== false;
     return draftInitial?.allDay ?? (draftInitial?.startTime ? false : true);
@@ -440,6 +443,7 @@ export function EventModalSheet({
     if (mode === 'edit' && sourceEvent?.tags && sourceEvent.tags.length > 0) {
       return sourceEvent.tags;
     }
+    if (draftInitial?.tags && draftInitial.tags.length > 0) return draftInitial.tags;
     if (draftInitial?.defaultTagId) return [draftInitial.defaultTagId];
     return tags[0] ? [tags[0].id] : ['kuliah'];
   });
@@ -467,7 +471,9 @@ export function EventModalSheet({
   });
   const [reminderTime, setReminderTime] = useState(sourceEvent?.reminderTime ?? '07:00');
   const [location, setLocation] = useState(sourceEvent?.location ?? '');
-  const [description, setDescription] = useState(sourceEvent?.description ?? '');
+  const [description, setDescription] = useState(
+    sourceEvent?.description ?? draftInitial?.description ?? '',
+  );
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
