@@ -18,6 +18,8 @@ export interface MemoItem {
   tags?: string[];
   /** Whether the memo has been checked off as completed. */
   completed?: boolean;
+  /** Whether the memo is pinned to the top of the Active stream & Today hub. */
+  pinned?: boolean;
   /** Timestamp when the memo was last edited. */
   updatedAt?: number;
   /** Timestamp when the memo was marked completed. */
@@ -119,6 +121,10 @@ export interface CalendarTagItem {
   /** Display name without leading `#` (e.g. `kuliah`, `event`, `personal`). */
   name: string;
   color: CalendarColorKey;
+  /** Marks a tag as private (defaults to true for `#personal`); excluded by safe-share exports. */
+  isPrivate?: boolean;
+  /** Optional default reminder offsets (minutes before start) applied when selecting this tag. */
+  defaultReminderOffsets?: number[];
   sortOrder: number;
   createdAt: number;
 }
@@ -141,14 +147,36 @@ export interface CalendarEventItem {
   /** Optional weekly / monthly / yearly recurrence rule. */
   recurrence?: CalendarRecurrence;
   /**
-   * Minutes before occurrence start to trigger an FCM phone reminder.
-   * `null` / `undefined` disables reminder. `0` = exact time, `15`, `60`, `1440` (1 day).
+   * Legacy single reminder offset in minutes before occurrence start.
+   * Kept in sync with `reminderOffsets[0]` for backward compatibility.
    */
   reminderMinutes?: number | null;
+  /**
+   * Up to 3 reminder offsets in minutes before occurrence start (e.g. `[1440, 30, 0]`).
+   */
+  reminderOffsets?: number[];
   /** For all-day events with reminders: local HH:mm time on trigger day (default `'07:00'`). */
   reminderTime?: string;
   createdAt?: number;
   updatedAt?: number;
+}
+
+/** Compact reminder index stored in `meta/reminderIndex` for 1-read/min Cloudflare Cron. */
+export interface ReminderIndexDoc {
+  version: number;
+  updatedAt: number;
+  events: CalendarEventItem[];
+}
+
+/** Pre-filled calendar draft created from a Memo via "Jadikan Jadwal". */
+export interface ScheduleDraftFromMemo {
+  memoId: string;
+  title: string;
+  description?: string;
+  startDate: string;
+  startTime?: string | null;
+  allDay: boolean;
+  tags?: string[];
 }
 
 /** Materialized single occurrence of a CalendarEventItem within a date window. */

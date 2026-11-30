@@ -32,5 +32,10 @@ service cloud.firestore {
     match /pushTokens/{tokenId} {
       allow read, write: if isOwner();
     }
+
+    // Compact metadata docs (e.g. `meta/reminderIndex` for Cloudflare 1-read/min Cron).
+    match /meta/{docId} {
+      allow read, write: if isOwner();
+    }
   }
 }

@@ -19,7 +19,7 @@
     "build:watcher": "npm run build -w @lumos/watcher",
     "preview": "npm run preview -w @lumos/web",
     "typecheck": "npm run typecheck -w @lumos/web && npm run typecheck -w @lumos/watcher",
-    "test": "node --test src/shared/recurrence.test.ts",
+    "test": "node --test src/shared/*.test.ts",
     "watcher:run": "npm run watch -w @lumos/watcher",
     "watcher:install": "npm run build:watcher && node src/watcher/dist/watcher/src/control.js install",
     "watcher:start": "npm run build:watcher && node src/watcher/dist/watcher/src/control.js start",

@@ -3,10 +3,15 @@ import test from 'node:test';
 
 import {
   addDays,
+  buildReminderIndexDoc,
+  computeAllReminderTriggers,
   computeReminderTriggerEpochMs,
   diffDays,
   expandAllEvents,
   expandEventOccurrences,
+  formatDateDDMMYYYY,
+  formatMultiReminderSummary,
+  getEffectiveReminderOffsets,
   getNextOccurrence,
 } from './recurrence.ts';
 import type { CalendarEventItem } from './types.ts';
@@ -155,4 +160,49 @@ test('expandAllEvents sorts all-day before timed and finds next occurrence', () 
   };
   const next = getNextOccurrence(weekly, '2026-11-28');
   assert.equal(next?.occurrenceDate, '2026-11-30');
+});
+
+test('multi-reminder offsets normalize, cap at 3, compute all triggers and compact index', () => {
+  const multi: CalendarEventItem = {
+    id: 'ev-uas-cpp',
+    title: 'UAS Struktur Data',
+    start: '2026-12-10T09:00',
+    allDay: false,
+    tags: ['kuliah'],
+    reminderOffsets: [15, 1440, 30, 15, 0], // duplicates & >3 capped to [1440, 30, 15]
+  };
+  const offsets = getEffectiveReminderOffsets(multi);
+  assert.deepEqual(offsets, [1440, 30, 15]);
+  assert.equal(
+    formatMultiReminderSummary(offsets, false),
+    '1 hari sebelum · 30 menit sebelum · 15 menit sebelum',
+  );
+
+  const occ = expandEventOccurrences(multi, '2026-12-10', '2026-12-10')[0];
+  const triggers = computeAllReminderTriggers(occ);
+  assert.deepEqual(
+    triggers.map((t) => t.offsetMinutes),
+    [1440, 30, 15],
+  );
+  // 1440 min before 2026-12-10 09:00 WIB == 2026-12-09 02:00 UTC
+  assert.equal(triggers[0].triggerMs, Date.UTC(2026, 11, 9, 2, 0, 0, 0));
+
+  // Index only includes events with reminders
+  const noReminder: CalendarEventItem = {
+    id: 'ev-none',
+    title: 'Tanpa Reminder',
+    start: '2026-12-11',
+    allDay: true,
+  };
+  const indexDoc = buildReminderIndexDoc([multi, noReminder], 1700000000000);
+  assert.equal(indexDoc.events.length, 1);
+  assert.equal(indexDoc.events[0].id, 'ev-uas-cpp');
+  assert.deepEqual(indexDoc.events[0].reminderOffsets, [1440, 30, 15]);
+});
+
+test('formatDateDDMMYYYY formats ISO dates and epoch timestamps in WIB', () => {
+  assert.equal(formatDateDDMMYYYY('2026-11-30'), '30/11/2026');
+  // 2026-11-30 17:30 UTC == 2026-12-01 00:30 WIB
+  const lateUtc = Date.UTC(2026, 10, 30, 17, 30, 0, 0);
+  assert.equal(formatDateDDMMYYYY(lateUtc, 'Asia/Jakarta'), '01/12/2026');
 });

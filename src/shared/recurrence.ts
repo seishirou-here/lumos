@@ -2,6 +2,7 @@ import type {
   CalendarEventItem,
   CalendarOccurrence,
   CalendarRecurrence,
+  ReminderIndexDoc,
 } from './types.js';
 
 export interface DateParts {
@@ -345,19 +346,67 @@ export function getNextOccurrence(
   return occurrences.find((o) => o.endDate >= fromDate) ?? null;
 }
 
+/** Format a timestamp (epoch ms) or `YYYY-MM-DD` string into `DD/MM/YYYY`. */
+export function formatDateDDMMYYYY(
+  input: number | string | Date,
+  timeZone?: string,
+): string {
+  if (typeof input === 'string') {
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(input.trim());
+    if (match) {
+      return `${match[3]}/${match[2]}/${match[1]}`;
+    }
+    const parsed = new Date(input);
+    if (!Number.isNaN(parsed.getTime())) {
+      return formatDateDDMMYYYY(parsed, timeZone);
+    }
+    return input;
+  }
+  const date = input instanceof Date ? input : new Date(input);
+  const ymd = formatLocalDate(date, timeZone);
+  const [y, m, d] = ymd.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+/** Max reminder offsets allowed per calendar event. */
+export const MAX_REMINDER_OFFSETS = 3;
+
 /**
- * Compute exact UTC epoch ms when a reminder should fire for a given occurrence,
- * interpreting local event wall-clock times with `tzOffsetMinutes` (default WIB +420).
+ * Resolve normalized, unique, sorted (descending, e.g. [1440, 30, 0]) reminder offsets for an event.
+ * Falls back cleanly to legacy `reminderMinutes` when `reminderOffsets` is absent.
  */
-export function computeReminderTriggerEpochMs(
-  occurrence: CalendarOccurrence,
-  tzOffsetMinutes: number = DEFAULT_WIB_OFFSET_MINUTES,
-): number | null {
-  const reminderMinutes = occurrence.event.reminderMinutes;
-  if (reminderMinutes === null || reminderMinutes === undefined || reminderMinutes < 0) {
-    return null;
+export function getEffectiveReminderOffsets(
+  event: Pick<CalendarEventItem, 'reminderOffsets' | 'reminderMinutes'>,
+): number[] {
+  const raw: number[] = [];
+  if (Array.isArray(event.reminderOffsets) && event.reminderOffsets.length > 0) {
+    for (const val of event.reminderOffsets) {
+      if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+        raw.push(Math.floor(val));
+      }
+    }
+  } else if (
+    typeof event.reminderMinutes === 'number' &&
+    Number.isFinite(event.reminderMinutes) &&
+    event.reminderMinutes >= 0
+  ) {
+    raw.push(Math.floor(event.reminderMinutes));
   }
 
+  return Array.from(new Set(raw))
+    .sort((a, b) => b - a)
+    .slice(0, MAX_REMINDER_OFFSETS);
+}
+
+/**
+ * Compute exact UTC epoch ms when a specific `offsetMinutes` reminder should fire for an occurrence,
+ * interpreting local event wall-clock times with `tzOffsetMinutes` (default WIB +420).
+ */
+export function computeReminderTriggerEpochMsForOffset(
+  occurrence: CalendarOccurrence,
+  offsetMinutes: number,
+  tzOffsetMinutes: number = DEFAULT_WIB_OFFSET_MINUTES,
+): number {
   const baseTime = occurrence.allDay
     ? (occurrence.event.reminderTime ?? '07:00')
     : (occurrence.startTime ?? '09:00');
@@ -370,7 +419,72 @@ export function computeReminderTriggerEpochMs(
   const eventUtcMs =
     Date.UTC(year, month - 1, day, hours, minutes, 0, 0) - tzOffsetMinutes * 60_000;
 
-  return eventUtcMs - reminderMinutes * 60_000;
+  return eventUtcMs - offsetMinutes * 60_000;
+}
+
+/**
+ * Compute exact UTC epoch ms for an occurrence's primary reminder offset.
+ * Kept for backward compatibility; multi-reminder callers should use `computeAllReminderTriggers`.
+ */
+export function computeReminderTriggerEpochMs(
+  occurrence: CalendarOccurrence,
+  tzOffsetMinutes: number = DEFAULT_WIB_OFFSET_MINUTES,
+): number | null {
+  const offsets = getEffectiveReminderOffsets(occurrence.event);
+  if (offsets.length === 0) return null;
+  return computeReminderTriggerEpochMsForOffset(occurrence, offsets[0], tzOffsetMinutes);
+}
+
+/** Compute all reminder triggers (sorted earliest-fire first) for a single occurrence. */
+export function computeAllReminderTriggers(
+  occurrence: CalendarOccurrence,
+  tzOffsetMinutes: number = DEFAULT_WIB_OFFSET_MINUTES,
+): Array<{ offsetMinutes: number; triggerMs: number }> {
+  const offsets = getEffectiveReminderOffsets(occurrence.event);
+  return offsets
+    .map((offsetMinutes) => ({
+      offsetMinutes,
+      triggerMs: computeReminderTriggerEpochMsForOffset(
+        occurrence,
+        offsetMinutes,
+        tzOffsetMinutes,
+      ),
+    }))
+    .sort((a, b) => a.triggerMs - b.triggerMs);
+}
+
+/**
+ * Build compact single-document `meta/reminderIndex` payload containing only events
+ * with at least one active reminder (keeps Cloudflare 1m cron under 3% of Spark Free reads).
+ */
+export function buildReminderIndexDoc(
+  events: CalendarEventItem[],
+  updatedAt: number = Date.now(),
+): ReminderIndexDoc {
+  const indexed: CalendarEventItem[] = [];
+  for (const ev of events) {
+    const offsets = getEffectiveReminderOffsets(ev);
+    if (offsets.length === 0) continue;
+    const compact: CalendarEventItem = {
+      id: ev.id,
+      title: ev.title,
+      start: ev.start,
+      allDay: ev.allDay,
+      reminderMinutes: offsets[0],
+      reminderOffsets: offsets,
+    };
+    if (ev.end) compact.end = ev.end;
+    if (ev.location) compact.location = ev.location;
+    if (ev.tags && ev.tags.length > 0) compact.tags = ev.tags;
+    if (ev.recurrence && ev.recurrence.freq !== 'none') compact.recurrence = ev.recurrence;
+    if (ev.reminderTime) compact.reminderTime = ev.reminderTime;
+    indexed.push(compact);
+  }
+  return {
+    version: 1,
+    updatedAt,
+    events: indexed,
+  };
 }
 
 /** Human-friendly Indonesian summary of a recurrence rule. */
@@ -432,6 +546,16 @@ export function formatReminderSummary(
   if (reminderMinutes === 1440) return '1 hari sebelum';
   if (reminderMinutes % 1440 === 0) return `${reminderMinutes / 1440} hari sebelum`;
   return `${reminderMinutes} menit sebelum`;
+}
+
+/** Human-friendly Indonesian summary of a single or multi-offset reminder list. */
+export function formatMultiReminderSummary(
+  offsets: number[],
+  allDay?: boolean,
+  reminderTime?: string,
+): string {
+  if (!offsets || offsets.length === 0) return 'Mati';
+  return offsets.map((m) => formatReminderSummary(m, allDay, reminderTime)).join(' · ');
 }
 
 /** Check if an event has an active recurrence rule. */
