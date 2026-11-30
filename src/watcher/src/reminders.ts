@@ -3,10 +3,12 @@ import type { DocumentData, Firestore } from 'firebase-admin/firestore';
 import {
   DEFAULT_WIB_OFFSET_MINUTES,
   addDays,
-  computeReminderTriggerEpochMs,
+  buildReminderIndexDoc,
+  computeAllReminderTriggers,
   expandAllEvents,
   formatLocalDate,
   formatReminderSummary,
+  getEffectiveReminderOffsets,
 } from '../../shared/recurrence.js';
 import type {
   CalendarEventItem,
@@ -16,10 +18,13 @@ import type {
 } from '../../shared/types.js';
 
 import { getFirestoreDb } from './firebase.js';
+import { sendWindowsToast } from './notify.js';
 import { sendPushToAllDevices } from './push.js';
 
 const CALENDAR_COLLECTION = 'calendarEvents';
 const REMINDER_LOGS_COLLECTION = 'reminderLogs';
+const META_COLLECTION = 'meta';
+const REMINDER_INDEX_DOC_ID = 'reminderIndex';
 const WIB_TIMEZONE = 'Asia/Jakarta';
 const TICK_INTERVAL_MS = 30_000;
 const INITIAL_RETRY_MS = 5_000;
@@ -60,6 +65,20 @@ function toCalendarEvent(id: string, data: DocumentData): CalendarEventItem {
       ? data.start.trim()
       : formatLocalDate(new Date(), WIB_TIMEZONE);
 
+  const rawOffsets = Array.isArray(data.reminderOffsets)
+    ? data.reminderOffsets.filter(
+        (v): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0,
+      )
+    : undefined;
+  const legacyMinutes =
+    typeof data.reminderMinutes === 'number' && Number.isFinite(data.reminderMinutes)
+      ? data.reminderMinutes
+      : null;
+  const effectiveOffsets = getEffectiveReminderOffsets({
+    reminderOffsets: rawOffsets,
+    reminderMinutes: legacyMinutes,
+  });
+
   return {
     id,
     title: typeof data.title === 'string' ? data.title : '(Tanpa Judul)',
@@ -72,10 +91,8 @@ function toCalendarEvent(id: string, data: DocumentData): CalendarEventItem {
       ? data.tags.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
       : undefined,
     recurrence: parseRecurrence(data.recurrence),
-    reminderMinutes:
-      typeof data.reminderMinutes === 'number' && Number.isFinite(data.reminderMinutes)
-        ? data.reminderMinutes
-        : null,
+    reminderMinutes: effectiveOffsets.length > 0 ? effectiveOffsets[0] : null,
+    ...(effectiveOffsets.length > 0 ? { reminderOffsets: effectiveOffsets } : {}),
     reminderTime:
       typeof data.reminderTime === 'string' && /^\d{2}:\d{2}$/.test(data.reminderTime)
         ? data.reminderTime
@@ -83,9 +100,8 @@ function toCalendarEvent(id: string, data: DocumentData): CalendarEventItem {
   };
 }
 
-function makeDedupDocId(occ: CalendarOccurrence): string {
-  const offset = occ.event.reminderMinutes ?? 0;
-  return `${occ.eventId}_${occ.occurrenceDate}_${offset}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+function makeDedupDocId(occ: CalendarOccurrence, offsetMinutes: number): string {
+  return `${occ.eventId}_${occ.occurrenceDate}_${offsetMinutes}`.replace(/[^a-zA-Z0-9_-]/g, '_');
 }
 
 function isAlreadyExistsError(err: unknown): boolean {
@@ -94,7 +110,7 @@ function isAlreadyExistsError(err: unknown): boolean {
   return code === 6 || code === 'already-exists' || String(code) === '6';
 }
 
-function buildNotificationBody(occ: CalendarOccurrence): string {
+function buildNotificationBody(occ: CalendarOccurrence, offsetMinutes: number): string {
   const parts: string[] = [];
   if (occ.allDay) {
     parts.push(`Tgl ${occ.occurrenceDate} (Seharian)`);
@@ -105,7 +121,7 @@ function buildNotificationBody(occ: CalendarOccurrence): string {
   }
 
   const reminderLabel = formatReminderSummary(
-    occ.event.reminderMinutes,
+    offsetMinutes,
     occ.allDay,
     occ.event.reminderTime,
   );
@@ -146,9 +162,7 @@ export async function checkAndDispatchDueReminders(
   const maxLatenessMs = options.maxLatenessMs ?? DEFAULT_MAX_LATENESS_MS;
   const log = options.log ?? (() => {});
 
-  const withReminders = events.filter(
-    (e) => e.reminderMinutes !== null && e.reminderMinutes !== undefined && e.reminderMinutes >= 0,
-  );
+  const withReminders = events.filter((e) => getEffectiveReminderOffsets(e).length > 0);
 
   const summary: ReminderCheckResult = {
     checkedEvents: withReminders.length,
@@ -166,63 +180,76 @@ export async function checkAndDispatchDueReminders(
   );
 
   for (const occ of occurrences) {
-    const triggerMs = computeReminderTriggerEpochMs(occ, DEFAULT_WIB_OFFSET_MINUTES);
-    if (triggerMs === null) continue;
-    if (triggerMs > nowMs) continue;
-    if (nowMs - triggerMs > maxLatenessMs) continue;
+    const triggers = computeAllReminderTriggers(occ, DEFAULT_WIB_OFFSET_MINUTES);
+    for (const { offsetMinutes, triggerMs } of triggers) {
+      if (triggerMs > nowMs) continue;
+      if (nowMs - triggerMs > maxLatenessMs) continue;
 
-    summary.dueCount += 1;
-    const dedupId = makeDedupDocId(occ);
-    const logRef = db.collection(REMINDER_LOGS_COLLECTION).doc(dedupId);
+      summary.dueCount += 1;
+      const dedupId = makeDedupDocId(occ, offsetMinutes);
+      const logRef = db.collection(REMINDER_LOGS_COLLECTION).doc(dedupId);
 
-    // Atomic claim: prevents duplicate pushes across laptop watcher & GitHub Actions cron
-    try {
-      await logRef.create({
-        eventId: occ.eventId,
-        occurrenceDate: occ.occurrenceDate,
-        reminderMinutes: occ.event.reminderMinutes ?? 0,
-        title: occ.event.title,
-        sentAt: nowMs,
-        sentBy: options.source,
-      });
-    } catch (err) {
-      if (isAlreadyExistsError(err)) {
-        summary.skippedAlreadySent += 1;
+      // Atomic claim: prevents duplicate pushes across laptop watcher & Cloudflare Worker
+      try {
+        await logRef.create({
+          eventId: occ.eventId,
+          occurrenceDate: occ.occurrenceDate,
+          reminderMinutes: offsetMinutes,
+          title: occ.event.title,
+          sentAt: nowMs,
+          sentBy: options.source,
+        });
+      } catch (err) {
+        if (isAlreadyExistsError(err)) {
+          summary.skippedAlreadySent += 1;
+          continue;
+        }
+        log(
+          `Reminder dedup error (${dedupId}): ${err instanceof Error ? err.message : String(err)}`,
+        );
         continue;
       }
-      log(
-        `Reminder dedup error (${dedupId}): ${err instanceof Error ? err.message : String(err)}`,
-      );
-      continue;
-    }
 
-    const url = `/?tab=calendar&event=${encodeURIComponent(occ.eventId)}&date=${encodeURIComponent(occ.occurrenceDate)}`;
-    try {
-      const pushRes = await sendPushToAllDevices({
-        title: `🔔 ${occ.event.title}`,
-        body: buildNotificationBody(occ),
-        url,
-        tag: `lumos-cal-${occ.eventId}-${occ.occurrenceDate}`,
-        priority: 'high',
-      });
+      const url = `/?tab=calendar&event=${encodeURIComponent(occ.eventId)}&date=${encodeURIComponent(occ.occurrenceDate)}`;
+      const title = `🔔 ${occ.event.title}`;
+      const body = buildNotificationBody(occ, offsetMinutes);
 
-      if (pushRes.total > 0 && pushRes.sent === 0) {
-        // Release claim so a later tick can retry transient delivery failure
+      // Dual-Device Alert: show native Windows Toast on laptop when running inside local watcher
+      if (options.source === 'watcher' && process.platform === 'win32') {
+        void sendWindowsToast(title, body).catch((toastErr) => {
+          log(
+            `Calendar Windows Toast warning: ${toastErr instanceof Error ? toastErr.message : String(toastErr)}`,
+          );
+        });
+      }
+
+      try {
+        const pushRes = await sendPushToAllDevices({
+          title,
+          body,
+          url,
+          tag: `lumos-cal-${occ.eventId}-${occ.occurrenceDate}-${offsetMinutes}`,
+          priority: 'high',
+        });
+
+        if (pushRes.total > 0 && pushRes.sent === 0) {
+          // Release claim so a later tick can retry transient delivery failure
+          await logRef.delete().catch(() => {});
+          log(
+            `Reminder push failed for "${occ.event.title}": ${pushRes.errors.join('; ') || '0 sent'}`,
+          );
+        } else {
+          summary.sentCount += 1;
+          log(
+            `Reminder sent (${options.source}, -${offsetMinutes}m) -> "${occ.event.title}" (${occ.occurrenceDate}) to ${pushRes.sent}/${pushRes.total} device(s).`,
+          );
+        }
+      } catch (err) {
         await logRef.delete().catch(() => {});
         log(
-          `Reminder push failed for "${occ.event.title}": ${pushRes.errors.join('; ') || '0 sent'}`,
-        );
-      } else {
-        summary.sentCount += 1;
-        log(
-          `Reminder sent (${options.source}) -> "${occ.event.title}" (${occ.occurrenceDate}) to ${pushRes.sent}/${pushRes.total} device(s).`,
+          `Reminder push exception for "${occ.event.title}": ${err instanceof Error ? err.message : String(err)}`,
         );
       }
-    } catch (err) {
-      await logRef.delete().catch(() => {});
-      log(
-        `Reminder push exception for "${occ.event.title}": ${err instanceof Error ? err.message : String(err)}`,
-      );
     }
   }
 
@@ -253,11 +280,26 @@ export function startCalendarReminderLoop(
   log: (message: string) => void,
 ): () => void {
   let cachedEvents: CalendarEventItem[] = [];
+  let lastSyncedIndexSig = '';
   let unsubscribe: (() => void) | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let retryDelayMs = INITIAL_RETRY_MS;
   let stopped = false;
   let checking = false;
+
+  const syncIndexIfChanged = async (events: CalendarEventItem[]) => {
+    const indexDoc = buildReminderIndexDoc(events);
+    const sig = JSON.stringify(indexDoc.events);
+    if (sig === lastSyncedIndexSig) return;
+    lastSyncedIndexSig = sig;
+    try {
+      await db.collection(META_COLLECTION).doc(REMINDER_INDEX_DOC_ID).set(indexDoc);
+    } catch (err) {
+      log(
+        `Failed to sync meta/reminderIndex: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  };
 
   const runCheck = async () => {
     if (stopped || checking || cachedEvents.length === 0) return;
@@ -301,6 +343,7 @@ export function startCalendarReminderLoop(
       (snapshot) => {
         retryDelayMs = INITIAL_RETRY_MS;
         cachedEvents = snapshot.docs.map((d) => toCalendarEvent(d.id, d.data()));
+        void syncIndexIfChanged(cachedEvents);
         void runCheck();
       },
       (error) => {

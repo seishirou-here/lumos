@@ -35,6 +35,7 @@ import {
   skipRecurringOccurrence,
   subscribeCalendarEvents,
   subscribeCalendarTags,
+  syncFirestoreReminderIndex,
   updateFirestoreCalendarTag,
 } from '../lib/firestoreCalendar';
 import { cn, haptic } from '../lib/utils';
@@ -352,14 +353,20 @@ export function CalendarView({
     });
   }, []);
 
-  // Firestore mutations
+  // Firestore mutations (also keep compact `meta/reminderIndex` synced for Cloudflare 1m cron)
   const handleSaveEvent = async (event: CalendarEventItem) => {
     await saveFirestoreCalendarEvent(event);
+    const nextEvents = events.some((e) => e.id === event.id)
+      ? events.map((e) => (e.id === event.id ? event : e))
+      : [...events, event];
+    void syncFirestoreReminderIndex(nextEvents).catch(() => {});
   };
 
   const handleDeleteAll = async (eventId: string) => {
     await deleteFirestoreCalendarEvent(eventId);
     if (selectedOccurrence?.eventId === eventId) setSelectedOccurrence(null);
+    const nextEvents = events.filter((e) => e.id !== eventId);
+    void syncFirestoreReminderIndex(nextEvents).catch(() => {});
   };
 
   const handleSkipSingle = async (event: CalendarEventItem, occurrenceDate: string) => {
@@ -367,6 +374,23 @@ export function CalendarView({
     if (selectedOccurrence?.occurrenceKey === `${event.id}::${occurrenceDate}`) {
       setSelectedOccurrence(null);
     }
+    const nextEvents =
+      !event.recurrence || event.recurrence.freq === 'none'
+        ? events.filter((e) => e.id !== event.id)
+        : events.map((e) =>
+            e.id === event.id && e.recurrence
+              ? {
+                  ...e,
+                  recurrence: {
+                    ...e.recurrence,
+                    exdates: Array.from(
+                      new Set([...(e.recurrence.exdates ?? []), occurrenceDate]),
+                    ).sort(),
+                  },
+                }
+              : e,
+          );
+    void syncFirestoreReminderIndex(nextEvents).catch(() => {});
   };
 
   const handleCreateTag = async (tag: CalendarTagItem) => {

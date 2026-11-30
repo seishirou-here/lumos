@@ -17,7 +17,11 @@ import type {
   CalendarTagItem,
   RecurrenceFreq,
 } from '@shared/types';
-import { formatLocalDate } from '@shared/recurrence';
+import {
+  buildReminderIndexDoc,
+  formatLocalDate,
+  getEffectiveReminderOffsets,
+} from '@shared/recurrence';
 
 import {
   DEFAULT_CALENDAR_TAGS,
@@ -28,6 +32,8 @@ import { db } from './firebase';
 
 const CALENDAR_COLLECTION = 'calendarEvents';
 const TAGS_COLLECTION = 'calendarTags';
+const META_COLLECTION = 'meta';
+const REMINDER_INDEX_DOC_ID = 'reminderIndex';
 
 function requireDb() {
   if (!db) {
@@ -73,6 +79,20 @@ function toCalendarEvent(id: string, data: DocumentData): CalendarEventItem {
       ? data.start.trim()
       : formatLocalDate();
 
+  const rawOffsets = Array.isArray(data.reminderOffsets)
+    ? data.reminderOffsets.filter(
+        (v): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0,
+      )
+    : undefined;
+  const legacyMinutes =
+    typeof data.reminderMinutes === 'number' && Number.isFinite(data.reminderMinutes)
+      ? data.reminderMinutes
+      : null;
+  const effectiveOffsets = getEffectiveReminderOffsets({
+    reminderOffsets: rawOffsets,
+    reminderMinutes: legacyMinutes,
+  });
+
   return {
     id,
     title: typeof data.title === 'string' ? data.title : '(Tanpa Judul)',
@@ -86,10 +106,8 @@ function toCalendarEvent(id: string, data: DocumentData): CalendarEventItem {
       : undefined,
     color: typeof data.color === 'string' ? data.color : undefined,
     recurrence: parseRecurrence(data.recurrence),
-    reminderMinutes:
-      typeof data.reminderMinutes === 'number' && Number.isFinite(data.reminderMinutes)
-        ? data.reminderMinutes
-        : null,
+    reminderMinutes: effectiveOffsets.length > 0 ? effectiveOffsets[0] : null,
+    ...(effectiveOffsets.length > 0 ? { reminderOffsets: effectiveOffsets } : {}),
     reminderTime:
       typeof data.reminderTime === 'string' && /^\d{2}:\d{2}$/.test(data.reminderTime)
         ? data.reminderTime
@@ -178,8 +196,10 @@ function buildEventPayload(event: CalendarEventItem): Record<string, unknown> {
     payload.recurrence = rec;
   }
 
-  if (event.reminderMinutes !== null && event.reminderMinutes !== undefined) {
-    payload.reminderMinutes = event.reminderMinutes;
+  const offsets = getEffectiveReminderOffsets(event);
+  if (offsets.length > 0) {
+    payload.reminderMinutes = offsets[0];
+    payload.reminderOffsets = offsets;
     if (event.allDay !== false && event.reminderTime) {
       payload.reminderTime = event.reminderTime;
     }
@@ -188,6 +208,16 @@ function buildEventPayload(event: CalendarEventItem): Record<string, unknown> {
   }
 
   return payload;
+}
+
+/**
+ * Persist compact single-doc `meta/reminderIndex` for Cloudflare Workers 1-read/min Cron.
+ * Keeps Spark Free reads < 3% of daily quota regardless of total calendar event count.
+ */
+export async function syncFirestoreReminderIndex(events: CalendarEventItem[]): Promise<void> {
+  const firestore = requireDb();
+  const indexDoc = buildReminderIndexDoc(events);
+  await setDoc(doc(firestore, META_COLLECTION, REMINDER_INDEX_DOC_ID), indexDoc);
 }
 
 /** Save or update a calendar event in Firestore (works offline via persistent cache). */

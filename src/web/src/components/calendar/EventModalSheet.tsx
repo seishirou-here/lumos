@@ -22,9 +22,11 @@ import type {
   RecurrenceFreq,
 } from '@shared/types';
 import {
+  MAX_REMINDER_OFFSETS,
   formatLocalDate,
+  formatMultiReminderSummary,
   formatRecurrenceSummary,
-  formatReminderSummary,
+  getEffectiveReminderOffsets,
   getWeekday,
   isEventRecurring,
   parseEventDateTime,
@@ -48,19 +50,17 @@ export interface EventDraftInitial {
   tags?: string[];
 }
 
-const REMINDER_OPTIONS_TIMED: Array<{ value: string; label: string }> = [
-  { value: 'none', label: 'Mati' },
-  { value: '0', label: 'Tepat waktu' },
-  { value: '15', label: '15 menit sebelum' },
-  { value: '30', label: '30 menit sebelum' },
-  { value: '60', label: '1 jam sebelum' },
-  { value: '1440', label: '1 hari sebelum' },
+const REMINDER_OPTIONS_TIMED: Array<{ offset: number; label: string }> = [
+  { offset: 1440, label: 'H-1' },
+  { offset: 60, label: '1 jam' },
+  { offset: 30, label: '30 mnt' },
+  { offset: 15, label: '15 mnt' },
+  { offset: 0, label: 'Tepat waktu' },
 ];
 
-const REMINDER_OPTIONS_ALLDAY: Array<{ value: string; label: string }> = [
-  { value: 'none', label: 'Mati' },
-  { value: '0', label: 'Hari H (pagi)' },
-  { value: '1440', label: 'H-1 (sehari sebelumnya)' },
+const REMINDER_OPTIONS_ALLDAY: Array<{ offset: number; label: string }> = [
+  { offset: 1440, label: 'H-1 (pagi)' },
+  { offset: 0, label: 'Hari H (pagi)' },
 ];
 
 function addOneHour(hhmm: string): string {
@@ -186,16 +186,16 @@ export function DesktopDayInspector({
             <Bell
               className={cn(
                 'h-3.5 w-3.5 shrink-0',
-                ev.reminderMinutes !== null && ev.reminderMinutes !== undefined
+                getEffectiveReminderOffsets(ev).length > 0
                   ? 'text-lumos-accent'
                   : 'text-zinc-500',
               )}
             />
             <span>
-              Reminder HP:{' '}
+              Pengingat:{' '}
               <strong className="font-medium text-zinc-200">
-                {formatReminderSummary(
-                  ev.reminderMinutes,
+                {formatMultiReminderSummary(
+                  getEffectiveReminderOffsets(ev),
                   selectedOccurrence.allDay,
                   ev.reminderTime,
                 )}
@@ -460,14 +460,13 @@ export function EventModalSheet({
     return [getWeekday(parsedStart?.date ?? draftInitial?.date ?? '2026-11-28')];
   });
   const [until, setUntil] = useState(sourceEvent?.recurrence?.until ?? '');
-  const [reminderVal, setReminderVal] = useState<string>(() => {
-    if (
-      sourceEvent?.reminderMinutes !== null &&
-      sourceEvent?.reminderMinutes !== undefined
-    ) {
-      return String(sourceEvent.reminderMinutes);
+  const [reminderOffsets, setReminderOffsets] = useState<number[]>(() => {
+    if (sourceEvent) {
+      return getEffectiveReminderOffsets(sourceEvent);
     }
-    return 'none';
+    const initAllDay = draftInitial?.allDay ?? (draftInitial?.startTime ? false : true);
+    // Smart default: timed new events auto-enable 30m reminder (1-tap Mati if unwanted)
+    return initAllDay ? [] : [30];
   });
   const [reminderTime, setReminderTime] = useState(sourceEvent?.reminderTime ?? '07:00');
   const [location, setLocation] = useState(sourceEvent?.location ?? '');
@@ -501,6 +500,19 @@ export function EventModalSheet({
         return prev.length > 1 ? prev.filter((d) => d !== wd) : prev;
       }
       return [...prev, wd].sort((a, b) => a - b);
+    });
+  };
+
+  const toggleReminderOffset = (offset: number) => {
+    haptic(6);
+    setReminderOffsets((prev) => {
+      if (prev.includes(offset)) {
+        return prev.filter((v) => v !== offset);
+      }
+      if (prev.length >= MAX_REMINDER_OFFSETS) {
+        return [...prev.slice(1), offset].sort((a, b) => b - a);
+      }
+      return [...prev, offset].sort((a, b) => b - a);
     });
   };
 
@@ -544,7 +556,8 @@ export function EventModalSheet({
         endValue = `${startDate}T${endTime}`;
       }
 
-      const reminderMinutes = reminderVal === 'none' ? null : Number(reminderVal);
+      const sortedOffsets = [...reminderOffsets].sort((a, b) => b - a).slice(0, MAX_REMINDER_OFFSETS);
+      const reminderMinutes = sortedOffsets.length > 0 ? sortedOffsets[0] : null;
 
       const nextEvent: CalendarEventItem = {
         id:
@@ -560,7 +573,8 @@ export function EventModalSheet({
         description: description.trim() || undefined,
         recurrence,
         reminderMinutes,
-        reminderTime: allDay && reminderMinutes !== null ? reminderTime || '07:00' : undefined,
+        reminderOffsets: sortedOffsets.length > 0 ? sortedOffsets : undefined,
+        reminderTime: allDay && sortedOffsets.length > 0 ? reminderTime || '07:00' : undefined,
         createdAt: sourceEvent?.createdAt ?? Date.now(),
         updatedAt: Date.now(),
       };
@@ -660,15 +674,19 @@ export function EventModalSheet({
               <Bell
                 className={cn(
                   'h-4 w-4 shrink-0',
-                  ev.reminderMinutes !== null && ev.reminderMinutes !== undefined
+                  getEffectiveReminderOffsets(ev).length > 0
                     ? 'text-lumos-accent'
                     : 'text-zinc-500',
                 )}
               />
               <span>
-                Reminder HP:{' '}
+                Pengingat:{' '}
                 <strong className="font-medium text-zinc-100">
-                  {formatReminderSummary(ev.reminderMinutes, occurrence.allDay, ev.reminderTime)}
+                  {formatMultiReminderSummary(
+                    getEffectiveReminderOffsets(ev),
+                    occurrence.allDay,
+                    ev.reminderTime,
+                  )}
                 </strong>
               </span>
             </div>
@@ -838,8 +856,13 @@ export function EventModalSheet({
                   haptic(6);
                   const next = !allDay;
                   setAllDay(next);
-                  if (next && reminderVal !== 'none' && reminderVal !== '0' && reminderVal !== '1440') {
-                    setReminderVal('0');
+                  if (next) {
+                    // Keep only all-day compatible offsets (H-1 & Hari H)
+                    setReminderOffsets((prev) =>
+                      prev.filter((v) => v === 0 || v === 1440),
+                    );
+                  } else if (reminderOffsets.length === 0 && mode === 'create') {
+                    setReminderOffsets([30]);
                   }
                 }}
                 className={cn(
@@ -1057,37 +1080,74 @@ export function EventModalSheet({
             )}
           </div>
 
-          {/* Reminder HP (FCM) */}
+          {/* Multi-Reminder HP + Laptop Toast (up to 3 offsets) */}
           <div className="rounded-2xl border border-lumos-line/70 bg-lumos-elevated/40 p-3.5 space-y-2.5">
-            <label className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-300">
-              <Bell className="h-3.5 w-3.5 text-lumos-accent" />
-              Pengingat Notifikasi HP (FCM)
-            </label>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <select
-                value={reminderVal}
-                onChange={(e) => setReminderVal(e.target.value)}
-                className="min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
-              >
-                {reminderOptions.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-
-              {allDay && reminderVal !== 'none' && (
-                <div className="flex items-center gap-2">
-                  <span className="shrink-0 text-[11px] text-zinc-400">Jam WIB:</span>
-                  <input
-                    type="time"
-                    value={reminderTime}
-                    onChange={(e) => setReminderTime(e.target.value)}
-                    className="min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
-                  />
-                </div>
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-300">
+                <Bell className="h-3.5 w-3.5 text-lumos-accent" />
+                Pengingat HP &amp; Laptop (maks. {MAX_REMINDER_OFFSETS})
+              </label>
+              {reminderOffsets.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic(6);
+                    setReminderOffsets([]);
+                  }}
+                  className="text-[10.5px] font-medium text-zinc-400 hover:text-rose-300"
+                >
+                  Matikan
+                </button>
               )}
             </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  haptic(6);
+                  setReminderOffsets([]);
+                }}
+                className={cn(
+                  'min-h-9 rounded-xl border px-3 text-[11.5px] font-medium transition-colors active:scale-95',
+                  reminderOffsets.length === 0
+                    ? 'border-lumos-accent/50 bg-lumos-accent/15 text-lumos-accent'
+                    : 'border-lumos-line bg-lumos-surface text-zinc-400 hover:text-zinc-200',
+                )}
+              >
+                Mati
+              </button>
+              {reminderOptions.map((opt) => {
+                const active = reminderOffsets.includes(opt.offset);
+                return (
+                  <button
+                    key={opt.offset}
+                    type="button"
+                    onClick={() => toggleReminderOffset(opt.offset)}
+                    className={cn(
+                      'min-h-9 rounded-xl border px-3 text-[11.5px] font-medium transition-colors active:scale-95',
+                      active
+                        ? 'border-lumos-accent/55 bg-lumos-accent/18 text-lumos-accent shadow-sm'
+                        : 'border-lumos-line bg-lumos-surface text-zinc-400 hover:text-zinc-200',
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {allDay && reminderOffsets.length > 0 && (
+              <div className="flex items-center gap-2 pt-0.5">
+                <span className="shrink-0 text-[11px] text-zinc-400">Jam WIB:</span>
+                <input
+                  type="time"
+                  value={reminderTime}
+                  onChange={(e) => setReminderTime(e.target.value)}
+                  className="min-h-9 w-36 rounded-xl border border-lumos-line bg-lumos-surface px-3 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
+                />
+              </div>
+            )}
           </div>
 
           {/* Location & Description */}
