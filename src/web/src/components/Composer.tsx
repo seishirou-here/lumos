@@ -1,4 +1,4 @@
-import { Hash, Loader2, SendHorizontal } from 'lucide-react';
+import { Hash, ListChecks, Loader2, SendHorizontal } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -143,6 +143,30 @@ export function Composer({ onSubmit }: ComposerProps) {
     });
   };
 
+  const insertChecklistToken = () => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+
+    haptic();
+
+    const start = textarea.selectionStart ?? value.length;
+    const end = textarea.selectionEnd ?? start;
+    const before = value.slice(0, start);
+    const needsNewline = before.length > 0 && !before.endsWith('\n');
+    const prefix = needsNewline ? '\n- [ ] ' : '- [ ] ';
+    const nextValue = `${before}${prefix}${value.slice(end)}`;
+
+    if (nextValue.length > MAX_LENGTH) return;
+
+    setValue(nextValue);
+
+    window.requestAnimationFrame(() => {
+      textarea.focus({ preventScroll: true });
+      const cursor = start + prefix.length;
+      textarea.setSelectionRange(cursor, cursor);
+    });
+  };
+
   const canSubmit = value.trim().length > 0 && !isSubmitting;
   const nearLimit = value.length > MAX_LENGTH * 0.9;
 
@@ -200,6 +224,17 @@ export function Composer({ onSubmit }: ComposerProps) {
               >
                 <Hash className="h-4 w-4" aria-hidden="true" />
                 Tag
+              </button>
+              <button
+                type="button"
+                onMouseDown={keepTextareaFocus}
+                onClick={insertChecklistToken}
+                className="flex min-h-10 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-zinc-400 transition-[background-color,color,transform] duration-150 ease-glide hover:bg-lumos-elevated hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/45 active:scale-95 active:bg-lumos-elevated active:text-lumos-accent sm:min-h-9"
+                aria-label="Sisipkan sub-checklist"
+                title="Tambah baris checklist (- [ ])"
+              >
+                <ListChecks className="h-4 w-4" aria-hidden="true" />
+                <span className="hidden xs:inline sm:inline">List</span>
               </button>
               <span className="hidden truncate pl-1 text-[11px] text-zinc-500 sm:inline">
                 Ctrl/⌘ + Enter

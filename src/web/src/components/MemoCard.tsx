@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   Archive,
   ArchiveRestore,
+  CalendarPlus,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -11,12 +12,21 @@ import {
   Copy,
   Loader2,
   Pencil,
+  Pin,
   RotateCcw,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 
+import {
+  getSubChecklistStats,
+  hasSubChecklist,
+  parseMemoLines,
+  toggleMemoChecklistLine,
+} from '@shared/memoChecklist';
+import { detectMemoScheduleHint } from '@shared/memoDateParser';
+import { formatDateDDMMYYYY, formatLocalDate } from '@shared/recurrence';
 import type { AgyStatus, MemoItem, MemoSyncStatus } from '@shared/types';
 
 import { cn, copyText, formatMemoTime, haptic } from '../lib/utils';
@@ -25,12 +35,14 @@ interface MemoCardProps {
   memo: MemoItem;
   index?: number;
   onEdit?: (id: string, nextContent: string, memo: MemoItem) => Promise<void> | void;
+  onTogglePin?: (id: string, pinned: boolean) => void;
   onToggleComplete?: (id: string, completed: boolean) => void;
   onArchive?: (id: string, archived: boolean) => void;
   onDelete?: (id: string) => void;
   onRestore?: (id: string) => void;
   onPermanentDelete?: (id: string) => void;
   onSelectTag?: (tag: string) => void;
+  onPromoteToCalendar?: (memo: MemoItem) => void;
   activeTag?: string;
 }
 
@@ -114,30 +126,18 @@ const AGY_META: Record<AgyStatus, { label: string; hint: string; pill: string }>
   },
 };
 
-function MemoContent({
-  content,
-  isCompleted,
+function InlineHashtagText({
+  text,
   isTrash,
   onSelectTag,
 }: {
-  content: string;
-  isCompleted?: boolean;
+  text: string;
   isTrash?: boolean;
   onSelectTag?: (tag: string) => void;
 }) {
-  const parts = content.split(/(#[\p{L}\p{N}_-]+)/gu);
-
+  const parts = text.split(/(#[\p{L}\p{N}_-]+)/gu);
   return (
-    <p
-      className={cn(
-        'whitespace-pre-wrap break-words text-[15px] leading-relaxed transition-all duration-200 [text-wrap:pretty] sm:text-[14.5px]',
-        isTrash
-          ? 'text-zinc-400 opacity-75'
-          : isCompleted
-            ? 'text-zinc-400 line-through decoration-zinc-500/70 opacity-80'
-            : 'text-zinc-100',
-      )}
-    >
+    <>
       {parts.map((part, index) => {
         if (part.startsWith('#')) {
           const tag = part.slice(1).toLowerCase();
@@ -157,7 +157,100 @@ function MemoContent({
         }
         return <Fragment key={index}>{part}</Fragment>;
       })}
-    </p>
+    </>
+  );
+}
+
+function MemoContent({
+  content,
+  isCompleted,
+  isTrash,
+  onSelectTag,
+  onToggleLine,
+}: {
+  content: string;
+  isCompleted?: boolean;
+  isTrash?: boolean;
+  onSelectTag?: (tag: string) => void;
+  onToggleLine?: (lineIndex: number) => void;
+}) {
+  const hasChecklist = useMemo(() => hasSubChecklist(content), [content]);
+
+  if (!hasChecklist) {
+    return (
+      <p
+        className={cn(
+          'whitespace-pre-wrap break-words text-[15px] leading-relaxed transition-all duration-200 [text-wrap:pretty] sm:text-[14.5px]',
+          isTrash
+            ? 'text-zinc-400 opacity-75'
+            : isCompleted
+              ? 'text-zinc-400 line-through decoration-zinc-500/70 opacity-80'
+              : 'text-zinc-100',
+        )}
+      >
+        <InlineHashtagText text={content} isTrash={isTrash} onSelectTag={onSelectTag} />
+      </p>
+    );
+  }
+
+  const lines = parseMemoLines(content);
+  return (
+    <div
+      className={cn(
+        'space-y-1.5 break-words text-[15px] leading-relaxed transition-all duration-200 sm:text-[14.5px]',
+        isTrash
+          ? 'text-zinc-400 opacity-75'
+          : isCompleted
+            ? 'text-zinc-400 line-through decoration-zinc-500/70 opacity-80'
+            : 'text-zinc-100',
+      )}
+    >
+      {lines.map((seg) => {
+        if (seg.kind === 'checklist') {
+          const checked = Boolean(seg.checked);
+          return (
+            <div key={seg.lineIndex} className="flex items-start gap-2.5">
+              <button
+                type="button"
+                disabled={isTrash || !onToggleLine}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleLine?.(seg.lineIndex);
+                }}
+                aria-label={checked ? 'Tandai item belum selesai' : 'Tandai item selesai'}
+                className={cn(
+                  'mt-[3px] grid h-[18px] w-[18px] shrink-0 place-items-center rounded-[5px] border transition-colors active:scale-90',
+                  checked
+                    ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-300'
+                    : 'border-zinc-600 bg-lumos-elevated/80 text-transparent hover:border-lumos-accent/60',
+                  (isTrash || !onToggleLine) && 'cursor-default opacity-60',
+                )}
+              >
+                <Check className="h-3 w-3" strokeWidth={3} aria-hidden="true" />
+              </button>
+              <span
+                className={cn(
+                  'min-w-0 flex-1 whitespace-pre-wrap',
+                  checked && 'text-zinc-400 line-through decoration-zinc-500/70',
+                )}
+              >
+                <InlineHashtagText text={seg.text} isTrash={isTrash} onSelectTag={onSelectTag} />
+              </span>
+            </div>
+          );
+        }
+
+        if (seg.text === '') {
+          return <div key={seg.lineIndex} className="h-1.5" />;
+        }
+
+        return (
+          <p key={seg.lineIndex} className="whitespace-pre-wrap">
+            <InlineHashtagText text={seg.text} isTrash={isTrash} onSelectTag={onSelectTag} />
+          </p>
+        );
+      })}
+    </div>
   );
 }
 
@@ -222,12 +315,14 @@ export function MemoCard({
   memo,
   index = 0,
   onEdit,
+  onTogglePin,
   onToggleComplete,
   onArchive,
   onDelete,
   onRestore,
   onPermanentDelete,
   onSelectTag,
+  onPromoteToCalendar,
   activeTag,
 }: MemoCardProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -271,7 +366,32 @@ export function MemoCard({
   const extraTags = (memo.tags ?? []).filter((tag) => !inlineTags.has(tag.toLowerCase()));
   const isArchived = Boolean(memo.archived);
   const isCompleted = Boolean(memo.completed);
+  const isPinned = Boolean(memo.pinned);
   const isTrash = typeof memo.deletedAt === 'number';
+  const checklistStats = useMemo(() => getSubChecklistStats(memo.content), [memo.content]);
+  const createdDateStr = useMemo(
+    () => formatDateDDMMYYYY(memo.createdAt, 'Asia/Jakarta'),
+    [memo.createdAt],
+  );
+  const scheduleHint = useMemo(() => {
+    if (isTrash || isCompleted || isArchived || !onPromoteToCalendar) return null;
+    const todayWib = formatLocalDate(new Date(), 'Asia/Jakarta');
+    return detectMemoScheduleHint(memo.content, todayWib);
+  }, [memo.content, isTrash, isCompleted, isArchived, onPromoteToCalendar]);
+
+  const handleToggleChecklistLine = (lineIndex: number) => {
+    if (!onEdit || isTrash) return;
+    const next = toggleMemoChecklistLine(memo.content, lineIndex);
+    if (next === memo.content) return;
+    haptic(8);
+    void onEdit(memo.id, next, memo);
+  };
+
+  const handleTogglePinClick = () => {
+    if (!onTogglePin || isTrash) return;
+    haptic(8);
+    onTogglePin(memo.id, !isPinned);
+  };
 
   const handleStartEdit = () => {
     if (!onEdit || isTrash) return;
@@ -379,7 +499,9 @@ export function MemoCard({
             ? 'border-rose-500/20 bg-lumos-surface/40 hover:border-rose-500/30'
             : isCompleted
               ? 'border-emerald-500/20 bg-lumos-surface/40 hover:border-emerald-500/30'
-              : 'border-lumos-line/80 bg-lumos-surface/70 hover:border-lumos-line-strong hover:bg-lumos-surface/90',
+              : isPinned
+                ? 'border-lumos-accent/35 bg-lumos-surface/85 ring-1 ring-lumos-accent/10 hover:border-lumos-accent/55'
+                : 'border-lumos-line/80 bg-lumos-surface/70 hover:border-lumos-line-strong hover:bg-lumos-surface/90',
       )}
       style={{ animationDelay: `${Math.min(index, 6) * 40}ms` }}
     >
@@ -431,7 +553,18 @@ export function MemoCard({
             <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[9.5px] font-semibold text-emerald-400">
               Selesai
             </span>
+          ) : isPinned ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-lumos-accent/30 bg-lumos-accent/10 px-2 py-0.5 text-[9.5px] font-semibold text-lumos-accent">
+              <Pin className="h-2.5 w-2.5" aria-hidden="true" />
+              Disematkan
+            </span>
           ) : null}
+
+          {!isTrash && checklistStats.total > 0 && (
+            <span className="rounded-full border border-lumos-line/70 bg-lumos-elevated/80 px-2 py-0.5 text-[9.5px] font-semibold tabular-nums text-zinc-400">
+              {checklistStats.done}/{checklistStats.total}
+            </span>
+          )}
 
           {!isTrash && memo.agyStatus && (
             <span
@@ -625,6 +758,7 @@ export function MemoCard({
             isCompleted={isCompleted}
             isTrash={isTrash}
             onSelectTag={onSelectTag}
+            onToggleLine={onEdit && !isTrash ? handleToggleChecklistLine : undefined}
           />
 
           {isTruncated && (
@@ -661,8 +795,9 @@ export function MemoCard({
         </div>
       )}
 
-      {extraTags.length > 0 && (
-        <div className="mt-3 flex flex-wrap gap-1.5">
+      {/* Footer: left = quick chips (tags, pin, calendar bridge), right = DD/MM/YYYY */}
+      <div className="mt-3 flex flex-wrap items-end justify-between gap-2 pt-0.5">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           {extraTags.map((tag) => {
             const isTagActive = activeTag === tag.toLowerCase();
             return (
@@ -684,8 +819,58 @@ export function MemoCard({
               </button>
             );
           })}
+
+          {!isTrash && onTogglePin && (
+            <button
+              type="button"
+              onClick={handleTogglePinClick}
+              aria-label={isPinned ? 'Lepas sematan memo' : 'Sematkan memo ke atas'}
+              title={isPinned ? 'Lepas pin' : 'Pin ke atas'}
+              className={cn(
+                'inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[10.5px] font-medium transition-colors active:scale-95',
+                isPinned
+                  ? 'border-lumos-accent/35 bg-lumos-accent/15 text-lumos-accent'
+                  : 'border-lumos-line/60 bg-lumos-elevated/40 text-zinc-400 hover:border-lumos-line-strong hover:text-zinc-200',
+              )}
+            >
+              <Pin className="h-3 w-3" aria-hidden="true" />
+              <span>{isPinned ? 'Dipin' : 'Pin'}</span>
+            </button>
+          )}
+
+          {!isTrash && onPromoteToCalendar && (
+            <button
+              type="button"
+              onClick={() => {
+                haptic(8);
+                onPromoteToCalendar(memo);
+              }}
+              title={
+                scheduleHint
+                  ? `Terdeteksi "${scheduleHint.matchedText}" — klik untuk buat jadwal di Kalender`
+                  : 'Jadikan jadwal di Kalender'
+              }
+              className={cn(
+                'inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[10.5px] font-medium transition-colors active:scale-95',
+                scheduleHint
+                  ? 'border-lumos-accent/40 bg-lumos-accent/12 text-lumos-accent hover:bg-lumos-accent/20'
+                  : 'border-lumos-line/60 bg-lumos-elevated/40 text-zinc-400 hover:border-lumos-line-strong hover:text-zinc-200',
+              )}
+            >
+              <CalendarPlus className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span>{scheduleHint ? `+ Jadwal · ${scheduleHint.label}` : 'Jadwal'}</span>
+            </button>
+          )}
         </div>
-      )}
+
+        <time
+          dateTime={new Date(memo.createdAt).toISOString()}
+          title={`Dibuat pada ${createdDateStr}`}
+          className="ml-auto shrink-0 text-[10.5px] font-medium tabular-nums tracking-wide text-zinc-500"
+        >
+          {createdDateStr}
+        </time>
+      </div>
     </article>
   );
 }

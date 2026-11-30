@@ -1,6 +1,18 @@
-import { Archive, CheckCircle2, ChevronDown, Filter, Sparkles, Tag, Trash2, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import {
+  Archive,
+  Calendar as CalendarIcon,
+  CheckCircle2,
+  ChevronDown,
+  Filter,
+  Search,
+  Sparkles,
+  Tag,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { addDays, formatDateDDMMYYYY, formatLocalDate } from '@shared/recurrence';
 import type { MemoItem } from '@shared/types';
 
 import { cn, haptic } from '../lib/utils';
@@ -12,14 +24,18 @@ interface MemoStreamProps {
   selectedTag?: string;
   onSelectTag?: (tag: string | undefined) => void;
   onEdit?: (id: string, nextContent: string, memo: MemoItem) => Promise<void> | void;
+  onTogglePin?: (id: string, pinned: boolean) => void;
   onToggleComplete?: (id: string, completed: boolean) => void;
   onArchive?: (id: string, archived: boolean) => void;
   onDelete?: (id: string) => void;
   onRestore?: (id: string) => void;
   onPermanentDelete?: (id: string) => void;
+  onEmptyTrash?: (trashIds: string[]) => Promise<void> | void;
+  onPromoteToCalendar?: (memo: MemoItem) => void;
 }
 
 type StreamTab = 'active' | 'completed' | 'all' | 'archived' | 'trash';
+type DateFilterPreset = 'all' | 'today' | '7d' | 'month' | 'custom';
 
 function StreamSkeleton() {
   return (
@@ -44,14 +60,19 @@ function StreamSkeleton() {
 function EmptyStream({
   tab,
   hasTagFilter,
+  hasSearchOrDateFilter,
 }: {
   tab: StreamTab;
   hasTagFilter: boolean;
+  hasSearchOrDateFilter: boolean;
 }) {
   let title = 'Belum ada memo';
   let desc = 'Tulis ide atau catatan di atas. Tersimpan aman secara lokal di perangkat.';
 
-  if (hasTagFilter) {
+  if (hasSearchOrDateFilter) {
+    title = 'Tidak ada memo yang cocok';
+    desc = 'Coba ubah kata kunci pencarian atau rentang tanggal filter di atas.';
+  } else if (hasTagFilter) {
     title = 'Tidak ada memo untuk tag ini';
     desc = 'Coba pilih tag lain atau bersihkan filter tag di atas.';
   } else if (tab === 'trash') {
@@ -93,14 +114,54 @@ export function MemoStream({
   selectedTag,
   onSelectTag,
   onEdit,
+  onTogglePin,
   onToggleComplete,
   onArchive,
   onDelete,
   onRestore,
   onPermanentDelete,
+  onEmptyTrash,
+  onPromoteToCalendar,
 }: MemoStreamProps) {
   const [tab, setTab] = useState<StreamTab>('active');
   const [tagsExpanded, setTagsExpanded] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [dateFilterOpen, setDateFilterOpen] = useState(false);
+  const [datePreset, setDatePreset] = useState<DateFilterPreset>('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
+  const emptyTrashTimerRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => () => window.clearTimeout(emptyTrashTimerRef.current), []);
+
+  const todayWib = useMemo(() => formatLocalDate(new Date(), 'Asia/Jakarta'), []);
+
+  const hasDateFilter =
+    datePreset === 'today' ||
+    datePreset === '7d' ||
+    datePreset === 'month' ||
+    (datePreset === 'custom' && Boolean(dateFrom || dateTo));
+
+  const dateFilterLabel = useMemo(() => {
+    if (datePreset === 'today') return 'Hari ini';
+    if (datePreset === '7d') return '7 hari';
+    if (datePreset === 'month') return 'Bulan ini';
+    if (datePreset === 'custom') {
+      if (dateFrom && dateTo && dateFrom !== dateTo) {
+        return `${formatDateDDMMYYYY(dateFrom)} – ${formatDateDDMMYYYY(dateTo)}`;
+      }
+      if (dateFrom) return formatDateDDMMYYYY(dateFrom);
+      if (dateTo) return `s/d ${formatDateDDMMYYYY(dateTo)}`;
+    }
+    return null;
+  }, [datePreset, dateFrom, dateTo]);
+
+  const resetDateFilter = () => {
+    setDatePreset('all');
+    setDateFrom('');
+    setDateTo('');
+  };
 
   // Compute tag tracker metrics directly from current non-deleted, non-archived memos
   const tagStats = useMemo(() => {
@@ -134,9 +195,13 @@ export function MemoStream({
       .sort((a, b) => b.total - a.total || a.tag.localeCompare(b.tag));
   }, [memos]);
 
-  // Filter memos by selected status tab and tag
+  // Filter memos by selected status tab, tag, search text/DD/MM/YYYY, and date filter
   const filteredMemos = useMemo(() => {
-    return memos.filter((memo) => {
+    const normalizedQuery = searchQuery.trim().toLowerCase();
+    const weekStart = addDays(todayWib, -6);
+    const monthPrefix = todayWib.slice(0, 7); // YYYY-MM
+
+    const matched = memos.filter((memo) => {
       // 1. Trash tab check
       if (tab === 'trash') {
         if (!memo.deletedAt) return false;
@@ -165,9 +230,42 @@ export function MemoStream({
         if (!hasTag) return false;
       }
 
+      // 3. Date filter (WIB creation date)
+      const memoYmd = formatLocalDate(new Date(memo.createdAt), 'Asia/Jakarta');
+      if (datePreset === 'today' && memoYmd !== todayWib) return false;
+      if (datePreset === '7d' && memoYmd < weekStart) return false;
+      if (datePreset === 'month' && !memoYmd.startsWith(monthPrefix)) return false;
+      if (datePreset === 'custom') {
+        if (dateFrom && dateTo) {
+          const start = dateFrom <= dateTo ? dateFrom : dateTo;
+          const end = dateFrom <= dateTo ? dateTo : dateFrom;
+          if (memoYmd < start || memoYmd > end) return false;
+        } else if (dateFrom) {
+          if (memoYmd !== dateFrom) return false;
+        } else if (dateTo) {
+          if (memoYmd > dateTo) return false;
+        }
+      }
+
+      // 4. Text / #tag / DD/MM/YYYY search
+      if (normalizedQuery) {
+        const dmy = formatDateDDMMYYYY(memo.createdAt, 'Asia/Jakarta');
+        const haystack = `${memo.content} ${(memo.tags ?? []).map((t) => `#${t}`).join(' ')} ${dmy} ${memoYmd}`.toLowerCase();
+        if (!haystack.includes(normalizedQuery)) return false;
+      }
+
       return true;
     });
-  }, [memos, tab, selectedTag]);
+
+    if (tab === 'trash') return matched;
+
+    // Pinned memos float to the top cleanly while keeping newest-first ordering
+    return [...matched].sort((a, b) => {
+      const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+      if (pinDiff !== 0) return pinDiff;
+      return b.createdAt - a.createdAt;
+    });
+  }, [memos, tab, selectedTag, searchQuery, datePreset, dateFrom, dateTo, todayWib]);
 
   // Counts for tabs
   const aliveMemos = memos.filter((m) => !m.deletedAt);
@@ -175,7 +273,23 @@ export function MemoStream({
   const activeCount = nonArchived.filter((m) => !m.completed).length;
   const completedCount = nonArchived.filter((m) => m.completed).length;
   const archivedCount = aliveMemos.filter((m) => m.archived).length;
-  const trashCount = memos.filter((m) => Boolean(m.deletedAt)).length;
+  const trashMemos = memos.filter((m) => Boolean(m.deletedAt));
+  const trashCount = trashMemos.length;
+
+  const handleEmptyTrashClick = () => {
+    if (!onEmptyTrash || trashCount === 0) return;
+    if (!confirmEmptyTrash) {
+      haptic(10);
+      setConfirmEmptyTrash(true);
+      window.clearTimeout(emptyTrashTimerRef.current);
+      emptyTrashTimerRef.current = window.setTimeout(() => setConfirmEmptyTrash(false), 3200);
+      return;
+    }
+    window.clearTimeout(emptyTrashTimerRef.current);
+    setConfirmEmptyTrash(false);
+    haptic([12, 35, 12]);
+    void onEmptyTrash(trashMemos.map((m) => m.id));
+  };
 
   const handleTabChange = (newTab: StreamTab) => {
     haptic(8);
@@ -277,9 +391,137 @@ export function MemoStream({
         </div>
       )}
 
+      {/* Search + Date Filter Bar */}
+      {!isLoading && (
+        <div className="mb-3 space-y-2">
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari memo, #tag, atau tgl DD/MM/YYYY…"
+                aria-label="Cari memo atau tanggal"
+                className="min-h-10 w-full rounded-xl border border-lumos-line/80 bg-lumos-surface/75 pl-9 pr-8 text-xs text-zinc-100 placeholder-zinc-500 caret-lumos-accent transition-colors focus:border-lumos-accent/55 focus:outline-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Bersihkan pencarian"
+                  className="absolute right-2 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-md text-zinc-400 hover:bg-lumos-elevated hover:text-zinc-100"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                haptic(6);
+                setDateFilterOpen((v) => !v);
+              }}
+              aria-expanded={dateFilterOpen}
+              aria-label="Filter tanggal memo"
+              title="Filter berdasarkan tanggal"
+              className={cn(
+                'flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors active:scale-95',
+                hasDateFilter || dateFilterOpen
+                  ? 'border-lumos-accent/45 bg-lumos-accent/15 text-lumos-accent'
+                  : 'border-lumos-line/80 bg-lumos-surface/75 text-zinc-400 hover:border-lumos-line-strong hover:text-zinc-200',
+              )}
+            >
+              <CalendarIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">{dateFilterLabel ?? 'Tanggal'}</span>
+            </button>
+          </div>
+
+          {dateFilterOpen && (
+            <div className="rounded-2xl border border-lumos-line/70 bg-lumos-surface/70 p-3 space-y-2.5 animate-fade-in">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: 'Semua' },
+                    { id: 'today', label: 'Hari ini' },
+                    { id: '7d', label: '7 Hari' },
+                    { id: 'month', label: 'Bulan ini' },
+                    { id: 'custom', label: 'Pilih Tanggal' },
+                  ] as const
+                ).map((item) => {
+                  const active = datePreset === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        haptic(6);
+                        setDatePreset(item.id);
+                        if (item.id === 'custom' && !dateFrom) {
+                          setDateFrom(todayWib);
+                        }
+                      }}
+                      className={cn(
+                        'min-h-8 rounded-lg border px-2.5 text-[11.5px] font-medium transition-colors active:scale-95',
+                        active
+                          ? 'border-lumos-accent/50 bg-lumos-accent/15 text-lumos-accent'
+                          : 'border-lumos-line bg-lumos-elevated/60 text-zinc-400 hover:text-zinc-200',
+                      )}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+                {hasDateFilter && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      haptic(6);
+                      resetDateFilter();
+                    }}
+                    className="ml-auto inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-zinc-400 hover:text-lumos-accent"
+                  >
+                    Reset
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+
+              {datePreset === 'custom' && (
+                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                  <div>
+                    <label className="block text-[10.5px] text-zinc-400">Tanggal / Dari</label>
+                    <input
+                      type="date"
+                      value={dateFrom}
+                      onChange={(e) => setDateFrom(e.target.value)}
+                      className="mt-1 min-h-9 w-full rounded-xl border border-lumos-line bg-lumos-elevated px-2.5 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] text-zinc-400">Sampai (Opsional)</label>
+                    <input
+                      type="date"
+                      min={dateFrom || undefined}
+                      value={dateTo}
+                      onChange={(e) => setDateTo(e.target.value)}
+                      className="mt-1 min-h-9 w-full rounded-xl border border-lumos-line bg-lumos-elevated px-2.5 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Filter Header and View Tabs */}
-      <div className="mb-2.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <h2
             id="stream-heading"
             className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500"
@@ -291,7 +533,37 @@ export function MemoStream({
               <Filter className="h-2.5 w-2.5" />#{selectedTag}
             </span>
           )}
+          {dateFilterLabel && (
+            <button
+              type="button"
+              onClick={resetDateFilter}
+              title="Klik untuk hapus filter tanggal"
+              className="flex items-center gap-1 rounded-full border border-lumos-accent/30 bg-lumos-accent/10 px-2 py-0.5 text-[10px] font-semibold text-lumos-accent hover:bg-lumos-accent/20"
+            >
+              <CalendarIcon className="h-2.5 w-2.5" />
+              {dateFilterLabel}
+              <X className="h-2.5 w-2.5" />
+            </button>
+          )}
         </div>
+
+        {tab === 'trash' && trashCount > 0 && onEmptyTrash && (
+          <button
+            type="button"
+            onClick={handleEmptyTrashClick}
+            className={cn(
+              'flex min-h-8 items-center gap-1.5 rounded-xl border px-3 text-[11px] font-semibold transition-colors active:scale-95',
+              confirmEmptyTrash
+                ? 'border-rose-500/60 bg-rose-500/20 text-rose-200'
+                : 'border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/15',
+            )}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            <span>
+              {confirmEmptyTrash ? `Yakin hapus semua (${trashCount})?` : 'Kosongkan Sampah'}
+            </span>
+          </button>
+        )}
       </div>
 
       {/* Status tabs: horizontally scrollable chips with 40px touch targets */}
@@ -350,7 +622,11 @@ export function MemoStream({
       {isLoading ? (
         <StreamSkeleton />
       ) : filteredMemos.length === 0 ? (
-        <EmptyStream tab={tab} hasTagFilter={Boolean(selectedTag)} />
+        <EmptyStream
+          tab={tab}
+          hasTagFilter={Boolean(selectedTag)}
+          hasSearchOrDateFilter={Boolean(searchQuery.trim() || hasDateFilter)}
+        />
       ) : (
         <div className="space-y-2.5">
           {filteredMemos.map((memo, index) => (
@@ -359,12 +635,14 @@ export function MemoStream({
               memo={memo}
               index={index}
               onEdit={onEdit}
+              onTogglePin={onTogglePin}
               onToggleComplete={onToggleComplete}
               onArchive={onArchive}
               onDelete={onDelete}
               onRestore={onRestore}
               onPermanentDelete={onPermanentDelete}
               onSelectTag={(tag) => onSelectTag?.(tag)}
+              onPromoteToCalendar={onPromoteToCalendar}
               activeTag={selectedTag}
             />
           ))}

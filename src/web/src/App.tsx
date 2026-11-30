@@ -10,12 +10,14 @@ import { Header, type ConnectionStatus } from './components/Header';
 import { MemoStream } from './components/MemoStream';
 import {
   createFirestoreMemo,
+  emptyFirestoreTrash,
   permanentDeleteFirestoreMemo,
   restoreFirestoreMemo,
   setFirestoreMemoArchived,
   softDeleteFirestoreMemo,
   subscribeMemos,
   toggleFirestoreMemoComplete,
+  toggleFirestoreMemoPin,
   updateFirestoreMemoContent,
 } from './lib/firestoreMemos';
 import { cn, createMemoId, extractTags, haptic } from './lib/utils';
@@ -129,6 +131,14 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
     await updateFirestoreMemoContent(id, nextContent, memo);
   }, []);
 
+  const handleTogglePin = useCallback(async (id: string, pinned: boolean) => {
+    try {
+      await toggleFirestoreMemoPin(id, pinned);
+    } catch (error) {
+      console.error('Lumos: failed to update pin state.', error);
+    }
+  }, []);
+
   const handleToggleComplete = useCallback(async (id: string, completed: boolean) => {
     try {
       await toggleFirestoreMemoComplete(id, completed);
@@ -166,6 +176,14 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
       await permanentDeleteFirestoreMemo(id);
     } catch (error) {
       console.error('Lumos: failed to permanently delete memo.', error);
+    }
+  }, []);
+
+  const handleEmptyTrash = useCallback(async (trashIds: string[]) => {
+    try {
+      await emptyFirestoreTrash(trashIds);
+    } catch (error) {
+      console.error('Lumos: failed to empty trash.', error);
     }
   }, []);
 
@@ -265,11 +283,13 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
                 selectedTag={selectedTag}
                 onSelectTag={setSelectedTag}
                 onEdit={handleEditMemo}
+                onTogglePin={handleTogglePin}
                 onToggleComplete={handleToggleComplete}
                 onArchive={handleArchiveMemo}
                 onDelete={handleDeleteMemo}
                 onRestore={handleRestoreMemo}
                 onPermanentDelete={handlePermanentDeleteMemo}
+                onEmptyTrash={handleEmptyTrash}
               />
             </>
           ) : (

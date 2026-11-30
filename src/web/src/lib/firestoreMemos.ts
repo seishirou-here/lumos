@@ -9,6 +9,7 @@ import {
   query,
   setDoc,
   updateDoc,
+  writeBatch,
   type DocumentData,
 } from 'firebase/firestore';
 
@@ -41,6 +42,7 @@ function toMemoItem(id: string, data: DocumentData, hasPendingWrites: boolean): 
       ? data.tags.filter((t): t is string => typeof t === 'string')
       : undefined,
     completed: Boolean(data.completed),
+    pinned: Boolean(data.pinned),
     updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : undefined,
     completedAt: typeof data.completedAt === 'number' ? data.completedAt : undefined,
     archived: Boolean(data.archived),
@@ -108,6 +110,7 @@ export async function createFirestoreMemo(memo: MemoItem): Promise<void> {
   };
 
   if (memo.tags && memo.tags.length > 0) payload.tags = memo.tags;
+  if (memo.pinned) payload.pinned = true;
   if (typeof memo.completedAt === 'number') payload.completedAt = memo.completedAt;
   if (typeof memo.deletedAt === 'number') payload.deletedAt = memo.deletedAt;
   if (memo.agyStatus) payload.agyStatus = memo.agyStatus;
@@ -177,4 +180,24 @@ export async function restoreFirestoreMemo(id: string): Promise<void> {
 export async function permanentDeleteFirestoreMemo(id: string): Promise<void> {
   const firestore = requireDb();
   await deleteDoc(doc(firestore, MEMOS_COLLECTION, id));
+}
+
+export async function toggleFirestoreMemoPin(id: string, pinned: boolean): Promise<void> {
+  const firestore = requireDb();
+  await updateDoc(doc(firestore, MEMOS_COLLECTION, id), {
+    pinned: pinned ? true : deleteField(),
+  });
+}
+
+export async function emptyFirestoreTrash(trashIds: string[]): Promise<void> {
+  if (trashIds.length === 0) return;
+  const firestore = requireDb();
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < trashIds.length; i += CHUNK_SIZE) {
+    const batch = writeBatch(firestore);
+    for (const id of trashIds.slice(i, i + CHUNK_SIZE)) {
+      batch.delete(doc(firestore, MEMOS_COLLECTION, id));
+    }
+    await batch.commit();
+  }
 }
