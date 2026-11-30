@@ -2,6 +2,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Download,
   PanelLeft,
   Plus,
   Search,
@@ -53,6 +54,7 @@ import {
   EventModalSheet,
   type EventDraftInitial,
 } from './calendar/EventModalSheet';
+import { ExportScheduleSheet } from './calendar/ExportScheduleSheet';
 import { MonthGrid } from './calendar/MonthGrid';
 import { TagManagerSheet } from './calendar/TagManagerSheet';
 import { TimeGrid } from './calendar/TimeGrid';
@@ -118,6 +120,7 @@ export function CalendarView({
   const [tagManagerState, setTagManagerState] = useState<{ open: boolean; editTagId?: string }>({
     open: false,
   });
+  const [exportOpen, setExportOpen] = useState(false);
 
   // Subscribe to Firestore events & tags only if not provided by parent workspace
   useEffect(() => {
@@ -374,8 +377,9 @@ export function CalendarView({
     existing: CalendarTagItem,
     nextName: string,
     nextColor: CalendarColorKey,
+    options?: { isPrivate?: boolean },
   ) => {
-    await updateFirestoreCalendarTag(existing, nextName, nextColor, events);
+    await updateFirestoreCalendarTag(existing, nextName, nextColor, events, options);
   };
 
   const handleDeleteTag = async (tagId: string) => {
@@ -445,6 +449,20 @@ export function CalendarView({
             </button>
           )}
         </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            haptic(8);
+            setExportOpen(true);
+          }}
+          aria-label="Export jadwal"
+          title="Export jadwal (.ics, Excel, CSV, Markdown, Teks WA, JSON)"
+          className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-2xl border border-lumos-line/80 bg-lumos-surface/85 px-3.5 text-xs font-medium text-zinc-200 shadow-panel backdrop-blur-xl transition-colors hover:border-lumos-accent/45 hover:text-lumos-accent active:scale-95"
+        >
+          <Download className="h-4 w-4 shrink-0" />
+          <span className="hidden sm:inline">Export</span>
+        </button>
       </div>
 
       {/* ── DESKTOP APPLE CALENDAR NAVIGATION & VIEW BAR (`>= 1024px`) ──── */}
@@ -909,6 +927,20 @@ export function CalendarView({
           onUpdateTag={handleUpdateTag}
           onDeleteTag={handleDeleteTag}
           onImportHolidays={handleImportHolidays}
+        />
+      )}
+
+      {/* ── SELECTIVE MULTI-FORMAT EXPORT SHEET ──────────────────────── */}
+      {exportOpen && (
+        <ExportScheduleSheet
+          events={events}
+          tags={tags}
+          activeCalendarTagIds={
+            mobileTagFilter !== 'all'
+              ? [mobileTagFilter]
+              : tags.filter((t) => !hiddenTagIds.has(t.id)).map((t) => t.id)
+          }
+          onClose={() => setExportOpen(false)}
         />
       )}
     </section>

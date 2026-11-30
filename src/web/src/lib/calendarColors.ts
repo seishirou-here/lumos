@@ -120,9 +120,9 @@ export const CALENDAR_SWATCH_LIST: CalendarSwatchStyle[] = Object.values(CALENDA
 
 /** Default 3 tags seeded automatically if `calendarTags` is empty. */
 export const DEFAULT_CALENDAR_TAGS: CalendarTagItem[] = [
-  { id: 'kuliah', name: 'kuliah', color: 'teal', sortOrder: 0, createdAt: 1 },
-  { id: 'event', name: 'event', color: 'amber', sortOrder: 1, createdAt: 2 },
-  { id: 'personal', name: 'personal', color: 'violet', sortOrder: 2, createdAt: 3 },
+  { id: 'kuliah', name: 'kuliah', color: 'teal', isPrivate: false, sortOrder: 0, createdAt: 1 },
+  { id: 'event', name: 'event', color: 'amber', isPrivate: false, sortOrder: 1, createdAt: 2 },
+  { id: 'personal', name: 'personal', color: 'violet', isPrivate: true, sortOrder: 2, createdAt: 3 },
 ];
 
 export function isCalendarColorKey(value: unknown): value is CalendarColorKey {

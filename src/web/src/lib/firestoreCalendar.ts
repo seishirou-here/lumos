@@ -105,10 +105,22 @@ function toCalendarTag(id: string, data: DocumentData, fallbackOrder: number): C
       ? normalizeTagSlug(data.name)
       : normalizeTagSlug(id);
   const color: CalendarColorKey = isCalendarColorKey(data.color) ? data.color : 'slate';
+  const defaultPrivate = (name || id) === 'personal' || (name || id) === 'pribadi';
+  const defaultReminderOffsets = Array.isArray(data.defaultReminderOffsets)
+    ? data.defaultReminderOffsets
+        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0)
+        .map((v) => Math.floor(v))
+        .slice(0, 3)
+    : undefined;
+
   return {
     id,
     name: name || id,
     color,
+    isPrivate: typeof data.isPrivate === 'boolean' ? data.isPrivate : defaultPrivate,
+    ...(defaultReminderOffsets && defaultReminderOffsets.length > 0
+      ? { defaultReminderOffsets }
+      : {}),
     sortOrder: typeof data.sortOrder === 'number' ? data.sortOrder : fallbackOrder,
     createdAt: typeof data.createdAt === 'number' ? data.createdAt : Date.now(),
   };
@@ -248,6 +260,7 @@ async function seedDefaultCalendarTags(): Promise<void> {
     batch.set(doc(firestore, TAGS_COLLECTION, tag.id), {
       name: tag.name,
       color: tag.color,
+      isPrivate: Boolean(tag.isPrivate),
       sortOrder: tag.sortOrder,
       createdAt: tag.createdAt,
     });
@@ -255,44 +268,58 @@ async function seedDefaultCalendarTags(): Promise<void> {
   await batch.commit();
 }
 
+function buildTagPayload(tag: CalendarTagItem): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    name: normalizeTagSlug(tag.name) || tag.id,
+    color: tag.color,
+    isPrivate: Boolean(tag.isPrivate),
+    sortOrder: tag.sortOrder,
+    createdAt: tag.createdAt,
+  };
+  if (tag.defaultReminderOffsets && tag.defaultReminderOffsets.length > 0) {
+    payload.defaultReminderOffsets = tag.defaultReminderOffsets.slice(0, 3);
+  }
+  return payload;
+}
+
 /** Create or update a manual calendar tag in Firestore. */
 export async function saveFirestoreCalendarTag(tag: CalendarTagItem): Promise<void> {
   const firestore = requireDb();
-  await setDoc(doc(firestore, TAGS_COLLECTION, tag.id), {
-    name: normalizeTagSlug(tag.name) || tag.id,
-    color: tag.color,
-    sortOrder: tag.sortOrder,
-    createdAt: tag.createdAt,
-  });
+  await setDoc(doc(firestore, TAGS_COLLECTION, tag.id), buildTagPayload(tag));
 }
 
 /**
  * Rename a tag safely: updates the tag doc (keeping stable `id` so linked events never break,
- * or re-mapping if slug changed) and updates color/name cleanly.
+ * or re-mapping if slug changed) and updates color/name/privacy/default reminders cleanly.
  */
 export async function updateFirestoreCalendarTag(
   existing: CalendarTagItem,
   nextName: string,
   nextColor: CalendarColorKey,
   allEvents: CalendarEventItem[],
+  options?: { isPrivate?: boolean; defaultReminderOffsets?: number[] },
 ): Promise<void> {
   const firestore = requireDb();
   const cleanName = normalizeTagSlug(nextName);
   if (!cleanName) throw new Error('Nama tag tidak boleh kosong.');
 
+  const nextTag: CalendarTagItem = {
+    ...existing,
+    id: cleanName,
+    name: cleanName,
+    color: nextColor,
+    isPrivate: options?.isPrivate ?? existing.isPrivate,
+    defaultReminderOffsets: options?.defaultReminderOffsets ?? existing.defaultReminderOffsets,
+  };
+
   if (cleanName === existing.id) {
-    await saveFirestoreCalendarTag({ ...existing, name: cleanName, color: nextColor });
+    await saveFirestoreCalendarTag(nextTag);
     return;
   }
 
   // Migrate slug cleanly: create new tag doc, delete old tag doc, update event references
   const batch = writeBatch(firestore);
-  batch.set(doc(firestore, TAGS_COLLECTION, cleanName), {
-    name: cleanName,
-    color: nextColor,
-    sortOrder: existing.sortOrder,
-    createdAt: existing.createdAt,
-  });
+  batch.set(doc(firestore, TAGS_COLLECTION, cleanName), buildTagPayload(nextTag));
   batch.delete(doc(firestore, TAGS_COLLECTION, existing.id));
 
   for (const ev of allEvents) {

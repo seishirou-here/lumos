@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   Check,
   Loader2,
+  Lock,
   Pencil,
   Plus,
   Sparkles,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
+import { isTagPrivate } from '@shared/exportSchedule';
 import type { CalendarColorKey, CalendarEventItem, CalendarTagItem } from '@shared/types';
 
 import {
@@ -30,6 +32,7 @@ interface TagManagerSheetProps {
     existing: CalendarTagItem,
     nextName: string,
     nextColor: CalendarColorKey,
+    options?: { isPrivate?: boolean },
   ) => Promise<void>;
   onDeleteTag: (tagId: string) => Promise<void>;
   onImportHolidays: () => Promise<number>;
@@ -53,6 +56,9 @@ export function TagManagerSheet({
   const [nameInput, setNameInput] = useState(initialEditTag?.name ?? '');
   const [colorInput, setColorInput] = useState<CalendarColorKey>(
     initialEditTag?.color ?? 'sky',
+  );
+  const [isPrivateInput, setIsPrivateInput] = useState<boolean>(
+    initialEditTag ? isTagPrivate(initialEditTag) : false,
   );
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -82,6 +88,7 @@ export function TagManagerSheet({
     setEditingTag(null);
     setNameInput('');
     setColorInput('sky');
+    setIsPrivateInput(false);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -105,13 +112,14 @@ export function TagManagerSheet({
     setBusy(true);
     try {
       if (editingTag) {
-        await onUpdateTag(editingTag, clean, colorInput);
+        await onUpdateTag(editingTag, clean, colorInput, { isPrivate: isPrivateInput });
         setFeedback({ tone: 'ok', text: `Tag #${clean} diperbarui.` });
       } else {
         await onCreateTag({
           id: clean,
           name: clean,
           color: colorInput,
+          isPrivate: isPrivateInput,
           sortOrder: tags.length,
           createdAt: Date.now(),
         });
@@ -272,6 +280,38 @@ export function TagManagerSheet({
               </div>
             </div>
 
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-lumos-line/70 bg-lumos-surface/70 px-3 py-2">
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-[11.5px] font-medium text-zinc-200">
+                  <Lock className="h-3 w-3 text-amber-300" />
+                  Tag Privat
+                </p>
+                <p className="text-[10px] text-zinc-500">
+                  Otomatis dikecualikan pada preset Export &ldquo;Aman di-Share&rdquo;
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isPrivateInput}
+                onClick={() => {
+                  haptic(6);
+                  setIsPrivateInput((v) => !v);
+                }}
+                className={cn(
+                  'relative h-6 w-11 shrink-0 rounded-full transition-colors',
+                  isPrivateInput ? 'bg-amber-400' : 'bg-zinc-700',
+                )}
+              >
+                <span
+                  className={cn(
+                    'absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform',
+                    isPrivateInput ? 'translate-x-5' : 'translate-x-0',
+                  )}
+                />
+              </button>
+            </div>
+
             <button
               type="submit"
               disabled={busy || !slugPreview}
@@ -322,6 +362,12 @@ export function TagManagerSheet({
                         <span className="truncate text-xs font-semibold text-zinc-100">
                           #{tag.name}
                         </span>
+                        {isTagPrivate(tag) && (
+                          <span className="inline-flex items-center gap-0.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-300">
+                            <Lock className="h-2.5 w-2.5" />
+                            Privat
+                          </span>
+                        )}
                         <span className="rounded-md bg-zinc-800/80 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-zinc-400">
                           {count} jadwal
                         </span>
@@ -335,6 +381,7 @@ export function TagManagerSheet({
                             setEditingTag(tag);
                             setNameInput(tag.name);
                             setColorInput(tag.color);
+                            setIsPrivateInput(isTagPrivate(tag));
                             setConfirmDeleteId(null);
                           }}
                           aria-label={`Edit #${tag.name}`}
