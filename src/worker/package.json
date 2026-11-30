@@ -1,0 +1,11 @@
+{
+  "name": "@lumos/worker",
+  "version": "0.5.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit --incremental false -p tsconfig.json",
+    "dev": "npx wrangler dev --test-scheduled",
+    "deploy": "npx wrangler deploy"
+  }
+}

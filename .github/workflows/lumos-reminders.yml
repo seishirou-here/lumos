@@ -1,13 +1,10 @@
-name: Lumos Calendar Reminders (Fallback Cron)
+name: Lumos Calendar Reminders (Manual Backup Only)
 
-# Optional 24/7 fallback sender when Papa's laptop is asleep/off (Rp 0 on GitHub Actions).
-# To activate: add your Firebase Admin service account JSON as repository secret
-# `FIREBASE_SERVICE_ACCOUNT_JSON`. Until set, this workflow exits cleanly as a no-op.
-# Deduplicated via Firestore `reminderLogs/{dedupId}` so it never double-sends with the laptop watcher.
+# Primary 24/7 reminder sender has migrated to Cloudflare Workers Cron (`src/worker/`)
+# for minute-level precision and zero 60-day auto-disable (see `docs/SETUP_CLOUDFLARE.md`).
+# This GitHub Actions workflow is kept manual-only (`workflow_dispatch`) as an optional backup.
 
 on:
-  schedule:
-    - cron: '*/15 * * * *'
   workflow_dispatch:
 
 permissions:

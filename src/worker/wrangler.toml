@@ -1,0 +1,12 @@
+name = "lumos-reminders-worker"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+# 1-minute precision cron (1,440 invocations/day = <1.5% of Cloudflare Free 100k/day).
+# Reads ONLY 1 Firestore doc (`meta/reminderIndex`) per idle tick (~1,440 reads/day < 3% of Spark Free 50k/day).
+[triggers]
+crons = ["* * * * *"]
+
+[vars]
+MORNING_BRIEFING_ENABLED = "true"
+MORNING_BRIEFING_HOUR_WIB = "07"
