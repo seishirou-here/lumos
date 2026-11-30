@@ -1,57 +1,40 @@
 # Project Lumos - Actionable Subtasks (TODO)
 
-Tracked subtasks for Papa & Lumi:
+Tracked subtasks for Papa & Lumi — incremental, thin vertical slices.
 
-## Completed Foundation (v0.1 – v0.2)
-- [x] **Tasks 1–4, 7–9:** Monorepo scaffold, Kuro Sakura & Kuro Midori themes, PWA Service Worker (`vite-plugin-pwa`), offline-first memo stream, real-time sync.
-- [x] **Task 10 & Cleanup:** Removed Hermes Kanban & 9router AI refinement pipeline (`kanban.ts`, `queue.ts`, `refinement.ts`) to eliminate external API costs.
-- [x] **Task 12:** Memo checklist (`completed`), tag tracker, archive/restore, and 30-day soft-delete trash system.
-- [x] **Task 11.2:** FullCalendar UI (`CalendarView.tsx`) styled with Lumos OLED dark palette.
+---
 
-## Active Milestone (v0.3.1 — Mobile Ergonomics + Phone Notifications Foundation)
-- [x] **Task 14.1: Mobile Tab Touch Targets**
-  - [x] Memos/Kalender switcher → full-width segmented control, 44px (`min-h-11`) targets.
-  - [x] Memo status tabs (Aktif/Selesai/Semua/Arsip/Sampah) → horizontally scrollable chips, 40px (`min-h-10`), 13px labels + count badges.
-  - [x] Tag Tracker chips & "Reset filter" bumped to 36px (`min-h-9`).
-- [x] **Task 14.2: Phone Notifications Foundation (FCM Web Push, Spark free)**
-  - [x] Custom `src/sw.ts` via `injectManifest` (synchronous top-level `push` + `notificationclick` with high-priority options).
-  - [x] `lib/push.ts` + 🔔 `NotificationButton` in header (enable / local test / disable, iOS Home Screen hint).
-  - [x] Device tokens stored in owner-locked `pushTokens/{sha256(token)}`.
-  - [x] Watcher `push.ts` (`sendPushToAllDevices`, stale-token pruning) + `npm run push:test`.
-- [x] **Task 14.3: Validate on Papa's phone**
-  - [x] `npm run deploy` (rules + hosting) → custom `sw.ts` deployed → `npm run push:test` verified.
-- [x] **Task 14.4 (v0.4): Apple-Style Calendar Upgrade + Timeline + FCM Reminders**
-  - [x] Shared recurrence engine (`weekly`/`monthly`/`yearly` + `exdates`/`until`) & local timezone date helpers + 7 unit tests (`npm test`).
-  - [x] Firestore `calendarTags` & `reminderLogs` owner-locked rules + Manual Tag CRUD with 8 dual-theme swatches (`#kuliah` teal, `#event` amber, `#personal` violet) + 1-click annual RI holidays preset.
-  - [x] Desktop (macOS split-pane: Sidebar Mini-Month + Tag Checklist + Month/Week/Day + Right Inspector) & Mobile (iOS dot-grid + Day Agenda + Agenda + Bottom Sheets) Event CRUD.
-  - [x] Global & Per-Tag Timeline View with anti-clutter controls (`Ringkas Rutin`, collapsed past, month accordions, horizon selector, `Grup Tag` & `Padat/Detail`).
-  - [x] FCM Calendar Reminder scheduler in `src/watcher` + atomic `reminderLogs` dedup + optional GitHub Actions fallback workflow + notification deep-link (`/?tab=calendar&event=<id>`).
-  - [x] Build, Playwright Desktop & Mobile visual check (Sakura & Midori), deploy rules & hosting, and live calendar push test.
+## Completed Milestones (`v0.1 – v0.4.1+`)
+- [x] **v0.1 – v0.2 (Tasks 1–12):** Monorepo scaffold, Kuro Sakura 🌸 & Kuro Midori 🌿, PWA Service Worker, Memo checklist, inline `#tag` tracker, archive, 30-day trash, retired paid-API Kanban/9router.
+- [x] **v0.3 (Tasks 13.1–13.4):** Full-Cloud Firestore (IndexedDB offline cache) + Google Auth owner-locked (`firestore.rules`) + Firebase Hosting (`https://lumos-project-shiro.web.app`) + Always-On Windows `#agy` Watcher (`LumosAgyWatcher.vbs`) + `lumos-inbox` AGY skill.
+- [x] **v0.3.1 (Tasks 14.1–14.3):** Mobile touch ergonomics (`44px`/`40px`/`36px`) + Custom Workbox `src/sw.ts` (`injectManifest`) + FCM Web Push token management & live phone verification.
+- [x] **v0.4 – v0.4.1+ (Task 14.4 + `0bc404d`):** Apple-style Desktop 3-pane & Mobile iOS Calendar, WIB-safe recurrence engine + 7 unit tests, Manual Calendar Tag CRUD + RI holidays preset, Global & Per-Tag anti-clutter Timeline, basic 1-slot FCM reminders + deep-link, inline Memo editing, read-more truncation, collapsible tag/timeline controls, top search/add bar polish.
 
-## Milestone v0.3 — Full Cloud Firestore + `#agy` Always-On Watcher
-- [x] **Task 13.1: Checkpoint & Architecture Docs Update**
-  - [x] Commit v0.2.0 checkpoint (`1376c46`).
-  - [x] Update `TECH_SPEC.md`, `NETWORKING.md`, `TECH_STACK.md`, `TODO.md`, and create `SETUP_FIREBASE.md`.
-  - [x] Add `firebase.json`, `firestore.rules`, `firestore.indexes.json`.
-  - [x] Extend `MemoItem` in `src/shared/types.ts` with `agyStatus`, `agyNote`, and `agyUpdatedAt`.
-- [x] **Task 13.2: Migrate `src/web` (Memos + Calendar) to Cloud Firestore**
-  - [x] Install `firebase` SDK and add `src/web/src/lib/firebase.ts` (persistent IndexedDB cache + Google Auth).
-  - [x] Implement `firestoreMemos.ts` and `firestoreCalendar.ts` with real-time `onSnapshot`.
-  - [x] Add `AuthGate.tsx` login screen & setup guide fallback.
-  - [x] Auto-tag `#agy` memos with `agyStatus: 'pending'` and render AGY status badges + outcome notes in `MemoCard.tsx`.
-  - [x] Connect `CalendarView.tsx` to Firestore `calendarEvents`.
-- [x] **Task 13.3: Always-On Laptop Watcher & AGY Inbox CLI (`src/watcher`)**
-  - [x] Create `@lumos/watcher` workspace with `firebase-admin` real-time `#agy` listener.
-  - [x] Implement native Windows Toast notifications (`notify.ts`).
-  - [x] Implement `inbox.ts` CLI (`list`, `done`, `dismiss`, `test-toast`).
-  - [x] Implement Windows Startup Task Scheduler manager (`watcher:install`, `watcher:start`, `watcher:stop`, `watcher:status`).
-  - [x] Create AGY skill (`lumos-inbox/SKILL.md`) for Human-in-the-Middle review & approval.
-- [ ] **Task 13.4: Firebase Project Provisioning & End-to-End Validation**
-  - [ ] Papa creates new Firebase project (Spark Free), enables Google Auth & Firestore, and adds `src/web/.env` + `src/watcher/service-account.json`.
-  - [ ] Deploy Firestore Rules & PWA to Firebase Hosting (`npm run deploy`).
-  - [ ] Register & start `LumosAgyWatcher` (`npm run watcher:install`).
-  - [ ] Test mobile `#agy` dump while laptop offline → boot laptop → verify Windows Toast → approve in `agy`.
+---
 
-## Future Roadmap (See `docs/ROADMAP.md`)
-- [ ] **Phase 2:** Semester Timeline View (`#kuliah`, `#event`, `#personal`).
-- [ ] **Phase 3:** Scheduled reminders on top of the FCM foundation (pick sender: laptop watcher vs. free GitHub Actions cron).
+## Active Milestone — Phase 4 (`v0.5`): "Hari Ini", Memos Power-Up, Multi-Format Export & 24/7 Cloudflare Reminders
+
+### Slice 0 — Docs & Repo Sync
+- [x] **Task 15.0:** Revisi [ROADMAP.md](./ROADMAP.md), [TODO.md](./TODO.md), [TECH_SPEC.md](./TECH_SPEC.md), [TECH_STACK.md](./TECH_STACK.md), dan [DESIGN.md](./DESIGN.md) sesuai keputusan Phase 4 (`v0.5`).
+- [x] **Task 15.0b:** Update `CHANGELOG.md` ke `v0.5.0` & hapus file legacy `src/web/src/lib/calendarStorage.ts`.
+
+### Slice 1 — Shared Contracts, Privacy Flags & Date/Reminder Helpers
+- [x] **Task 15.1:** Perluas tipe di `src/shared/types.ts` (`pinned`, `isPrivate`, `defaultReminderOffsets`, `reminderOffsets`, `ReminderIndexDoc`, `ScheduleDraftFromMemo`).
+- [x] **Task 15.1b:** Perluas `src/shared/recurrence.ts`, buat `memoDateParser.ts` & `memoChecklist.ts`, update `firestore.rules` + `firestore.rules.example` (`meta/{docId}`), dan lolos unit tests.
+
+### Slice 2 — Memos Power-Up (`DD/MM/YYYY`, Search/Date Filter, Pin, Sub-Checklist, Empty Trash, Memo→Kalender)
+- [x] **Task 15.2 – 15.2c:** Implementasi `toggleFirestoreMemoPin`, `emptyFirestoreTrash`, stempel `DD/MM/YYYY` kanan bawah `MemoCard`, sub-checklist `- [ ]` klik langsung, tombol *Jadwal* + deteksi tanggal lokal, Search + Date Filter popover di `MemoStream`, dan 2-step *Kosongkan Sampah*.
+
+### Slice 3 — Tab ke-3 `"Hari Ini"` (Default Landing Tab)
+- [x] **Task 15.3:** Buat `TodayView.tsx`, ubah primary switcher jadi 3 tab (`Hari Ini | Memos | Kalender`, default `Hari Ini`), lift shared Calendar subscription ke `App.tsx`, dan hubungkan Memo → Kalender ke `EventModalSheet`.
+
+### Slice 4 — Selective Multi-Format Schedule Export (100% Client-Side, 6 Format)
+- [x] **Task 15.4 – 15.4c:** Buat pure generator `src/shared/exportSchedule.ts` (6 format: `.ics` + `VALARM`, native `.xlsx`, `.csv` UTF-8 BOM, `.md` Checklist/Tabel, Teks WA, `.json`) + unit tests, toggle `Tag Privat` di `TagManagerSheet`, dan `ExportScheduleSheet.tsx` dengan 4 preset dinamis.
+
+### Slice 5 — Multi-Reminder UI, Default Reminder, Dual-Device Watcher & `meta/reminderIndex`
+- [x] **Task 15.5 – 15.5b:** Multi-Reminder chips (hingga 3 offset + default 30m untuk jadwal berjam), auto-sync `meta/reminderIndex` di `firestoreCalendar.ts` & `reminders.ts`, serta Dual-Device Alert (FCM HP + Windows Toast Laptop).
+
+### Slice 6 — Cloudflare Workers 24/7 Cron (`src/worker`) & End-to-End Verification
+- [x] **Task 15.6:** Buat workspace `@lumos/worker` (`src/worker/`, Web Crypto RS256, Firestore REST 1-doc read `meta/reminderIndex`, FCM v1 REST, optional 07:00 WIB Morning Briefing) + unit tests + `docs/SETUP_CLOUDFLARE.md`.
+- [x] **Task 15.6b:** Full verification (`npm test` 16/16, `npm run typecheck` 3 workspaces, `npm run build`, Playwright Desktop & Mobile 0 errors / 0 overflow), deploy Firestore rules & Firebase Hosting, dan restart local watcher.
+- [ ] **Task 15.6c (Papa):** Jalankan 3 perintah `wrangler login` → `wrangler secret put` → `wrangler deploy` di `src/worker` (lihat `docs/SETUP_CLOUDFLARE.md`) untuk aktivasi cron 24/7 saat laptop mati, dan konfirmasi `git push origin main` bila siap.

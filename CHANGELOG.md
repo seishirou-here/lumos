@@ -6,6 +6,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.5.0] — 2026-11-30
+
+### Added
+- **Default `"Hari Ini"` Command Center (`TodayView.tsx`, 3-Tab Shell):**
+  - Expanded primary navigation to **`Hari Ini | Memos | Kalender`** with **`Hari Ini`** as the default landing tab (preserving `/?tab=...` deep-links).
+  - Calm focus dashboard combining today's agenda + upcoming 48h events, Pinned Memos, recent active memos, `#agy` pending alert banner, quick `+ Jadwal`, and a 0-tap inline Quick Dump bar.
+- **Memos Power-Up (`MemoCard.tsx`, `MemoStream.tsx`, `Composer.tsx`, `firestoreMemos.ts`):**
+  - Fixed creation date stamp in **`DD/MM/YYYY`** (`tabular-nums`) anchored at the bottom-right of every memo card.
+  - Real-time Memo Search (matches text, `#tags`, and `DD/MM/YYYY` date strings) + collapsible Date Filter (*Hari ini*, *7 Hari*, *Bulan ini*, *Pilih Tanggal/Rentang*).
+  - **Pin / Unpin** memos to the top of Active stream & Today hub, clickable inline **`- [ ]` / `- [x]` sub-checklists** directly inside cards (plus `+ List` composer button), and 2-step **Kosongkan Sampah (Empty Trash)**.
+  - **Memo → Kalender (Zero-AI Bridge):** 1-click *Jadwal* action on memos + local Indonesian date/time detector (`src/shared/memoDateParser.ts`) suggesting pre-filled calendar drafts with Rp 0 API cost.
+- **Selective Multi-Format Schedule Export (`src/shared/exportSchedule.ts`, `ExportScheduleSheet.tsx`):**
+  - Privacy-first `Tag Privat` toggle (`isPrivate`, enabled by default on `#personal`) inside `TagManagerSheet`.
+  - 4 dynamic quick presets (*Aman di-Share* excluding all private tags including multi-tagged events, *Ikuti Kalender*, *Pilih 1–2+ Tag*, *Backup Penuh*) + range selector (*Minggu Ini*, *Bulan Ini*, *Semester*, *Semua*) + description/untagged privacy switches.
+  - 6 100%-client-side formats with zero external bundle bloat: **`.ics`** (RFC 5545 + `RRULE` + `EXDATE` + `VALARM`), native **`.xlsx`** (zero-dependency OOXML workbook), **`.csv`** (UTF-8 BOM for Google Sheets/Notion/Airtable), **`.md`** (Obsidian Checklist & Notion Table), **Plain Text** (WhatsApp/Chat), and **`.json`**, with live preview & Copy/Download buttons.
+- **Multi-Reminder, Dual-Device Watcher & 24/7 Cloudflare Workers Cron (`src/worker/`):**
+  - Support up to **3 reminder offsets per event** (`H-1`, `1j`, `30m`, `15m`, `Tepat waktu`, backward-compatible with `reminderMinutes`) with smart 30-minute default on new timed schedules.
+  - **Dual-Device Alert:** Always-on Windows Watcher (`src/watcher/src/reminders.ts`) now fires **FCM Push to HP + native Windows Toast to laptop** simultaneously.
+  - Compact single-document `meta/reminderIndex` sync (protected by owner-locked `firestore.rules`) enabling **`@lumos/worker`** (`src/worker/`) 1-minute Cloudflare Workers Cron (<3% Spark Free Firestore daily reads) + optional 07:00 WIB Morning Briefing + setup guide (`docs/SETUP_CLOUDFLARE.md`).
+
+### Changed
+- Reorganized Calendar top search/add bar, enlarged month navigation controls, unified collapsible tag bars (`0bc404d`), and lifted shared Calendar Firestore subscriptions to `App.tsx` for instant tab switching.
+- Switched `.github/workflows/lumos-reminders.yml` to manual backup only (`workflow_dispatch`) in favor of Cloudflare Workers Cron.
+
+### Removed
+- Removed unused legacy `src/web/src/lib/calendarStorage.ts`.
+
+---
+
 ## [0.4.1] — 2026-11-28
 
 ### Added

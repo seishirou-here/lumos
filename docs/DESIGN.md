@@ -283,3 +283,20 @@ at 60% line. Contains brand wordmark, theme toggle, and status pill.
   - Extra custom swatches for manual Tag CRUD: `rose` (`#fb7185`), `sky` (`#38bdf8`), `emerald` (`#34d399`), `coral` (`#fb923c`), `slate` (`#94a3b8`).
   - Applied with a restrained Apple Calendar formula: 3px left accent strip + 14% translucent tint + high-contrast `-300` label text. Interactive chrome (`+ Jadwal`, Today circle, active tab) stays strictly on `--lumos-accent`.
 - **Anti-Clutter Timeline (Global & Per-Tag):** Defaults to collapsing recurring series into a compact *"Berulang Aktif"* tray and folding past items behind a toggle, grouped by collapsible Month headers with a glowing *"Hari Ini"* anchor.
+
+## Phase 4 Extension (`v0.5` — "Hari Ini" Hub, Memos Power-Up & Multi-Format Export)
+
+- **3-Tab Primary Navigation (`Hari Ini | Memos | Kalender`):**
+  - Default active tab on launch is **`Hari Ini`** (deep-links `/?tab=calendar` or `/?tab=stream` still take priority).
+  - Full-width `grid-cols-3` segmented control (`min-h-11` / 44px touch targets), centered max-w `420px` on desktop, preserving calm OLED contrast and single `--lumos-accent` active highlight.
+- **"Hari Ini" (Today) View (`max-w-xl` mobile / `lg:max-w-3xl` desktop):**
+  - Calm daily focus layout: greeting/date header (`DD/MM/YYYY`), quick action pills (*+ Memo*, *+ Jadwal*), Today + Upcoming 48h schedule cards (tap jumps straight into Calendar event detail), Pinned Memos, active priority checklist, and `#agy` pending banner (shown only when count > 0).
+- **Memo Card Footer & Power-Up Controls:**
+  - **Bottom-Right Date Stamp (`DD/MM/YYYY`):** Every `MemoCard` displays its fixed creation date in `DD/MM/YYYY` format (`text-[10.5px] font-medium tabular-nums text-zinc-500`) aligned bottom-right alongside optional extra `#tag` chips on the left, while keeping the top-left timestamp compact/relative.
+  - **Search & Date Filter Bar:** Single calm search input above the status tabs matching memo text, `#tags`, or `DD/MM/YYYY` / `MM/YYYY`, paired with a compact calendar-filter popover (*Hari ini*, *7 hari*, *Bulan ini*, *Pilih tanggal/rentang*).
+  - **Pin, Sub-Checklist & Calendar Bridge:** Subtle pin icon/accent border for pinned memos (sorted first in `Aktif`), clickable `- [ ]` / `- [x]` checkboxes directly inside memo body, 2-step *Kosongkan Sampah* action in Trash tab, and a subtle *"Jadikan Jadwal"* button (+ local date suggestion chip when detected).
+- **Selective Multi-Format Export Sheet (`ExportScheduleSheet`):**
+  - Clean 3-section modal/bottom-sheet: (1) **4 Dynamic Presets** (*Aman di-Share* default, *Ikuti Kalender*, *Custom*, *Backup Penuh* badged `Privat`) + tag checklist chips + *Sertakan catatan* toggle (OFF by default on share presets); (2) **Date Range** pills (*Minggu Ini* · *Bulan Ini* · *Semester* · *Semua*); (3) **6 Format Chips** (`.ics`, `.xlsx`, `.csv`, `.md`, `Teks WA`, `.json`) + compact 3–4 line preview for text formats + live count action buttons (**Download** / **Salin**).
+- **Multi-Reminder Controls:**
+  - Up to 3 reminder offset chips per event (`H-1`, `1j`, `30m`, `15m`, `Tepat waktu`), default reminder indicator, and a *"Tag Privat"* toggle inside `TagManagerSheet` (enabled by default on `#personal`).
+
