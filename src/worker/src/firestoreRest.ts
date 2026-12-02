@@ -117,6 +117,14 @@ function toIndexedEvent(raw: unknown): CalendarEventItem | null {
   };
 }
 
+const FETCH_TIMEOUT_MS = 10_000;
+const MAX_TOKEN_PAGES = 5;
+
+export interface PushTokenDevice {
+  docId: string;
+  token: string;
+}
+
 /**
  * Read single compact `meta/reminderIndex` doc (1 Firestore read per tick!).
  * Returns `null` if the index document has not been created yet.
@@ -127,10 +135,11 @@ export async function fetchReminderIndexEvents(
 ): Promise<CalendarEventItem[] | null> {
   const res = await fetch(`${baseUrl(projectId)}/meta/reminderIndex`, {
     headers: { Authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
   if (res.status === 404) return null;
   if (!res.ok) {
-    throw new Error(`Firestore get meta/reminderIndex failed (${res.status}): ${await res.text()}`);
+    throw new Error(`Firestore get meta/reminderIndex failed (HTTP ${res.status}).`);
   }
   const doc = (await res.json()) as FirestoreRestDocument;
   const decoded = decodeFirestoreDocument(doc);
@@ -138,27 +147,41 @@ export async function fetchReminderIndexEvents(
   return rawList.map(toIndexedEvent).filter((e): e is CalendarEventItem => e !== null);
 }
 
-/** Read all registered FCM push tokens (only invoked when a notification is actually due). */
+/** Read all registered FCM push tokens with pagination (only invoked when a notification is due). */
 export async function fetchPushTokens(
   projectId: string,
   accessToken: string,
-): Promise<Array<{ docId: string; token: string }>> {
-  const res = await fetch(`${baseUrl(projectId)}/pushTokens?pageSize=50`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  if (!res.ok) {
-    throw new Error(`Firestore list pushTokens failed (${res.status}): ${await res.text()}`);
-  }
-  const data = (await res.json()) as { documents?: FirestoreRestDocument[] };
-  const result: Array<{ docId: string; token: string }> = [];
-  for (const doc of data.documents ?? []) {
-    const decoded = decodeFirestoreDocument(doc);
-    const token = typeof decoded.token === 'string' ? decoded.token.trim() : '';
-    const docId = doc.name?.split('/').pop() ?? '';
-    if (token && docId) {
-      result.push({ docId, token });
+): Promise<PushTokenDevice[]> {
+  const result: PushTokenDevice[] = [];
+  let pageToken: string | undefined;
+
+  for (let page = 0; page < MAX_TOKEN_PAGES; page++) {
+    const query = pageToken
+      ? `pageSize=50&pageToken=${encodeURIComponent(pageToken)}`
+      : 'pageSize=50';
+    const res = await fetch(`${baseUrl(projectId)}/pushTokens?${query}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      throw new Error(`Firestore list pushTokens failed (HTTP ${res.status}).`);
     }
+    const data = (await res.json()) as {
+      documents?: FirestoreRestDocument[];
+      nextPageToken?: string;
+    };
+    for (const doc of data.documents ?? []) {
+      const decoded = decodeFirestoreDocument(doc);
+      const token = typeof decoded.token === 'string' ? decoded.token.trim() : '';
+      const docId = doc.name?.split('/').pop() ?? '';
+      if (token && docId) {
+        result.push({ docId, token });
+      }
+    }
+    if (!data.nextPageToken) break;
+    pageToken = data.nextPageToken;
   }
+
   return result;
 }
 
@@ -181,11 +204,12 @@ export async function claimReminderLog(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ fields: encodeFields(payload) }),
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     },
   );
   if (res.status === 409) return false;
   if (!res.ok) {
-    throw new Error(`Firestore claim reminderLogs/${dedupId} failed (${res.status}): ${await res.text()}`);
+    throw new Error(`Firestore claim reminderLogs/${dedupId} failed (HTTP ${res.status}).`);
   }
   return true;
 }
@@ -195,12 +219,14 @@ export async function deleteFirestoreDoc(
   accessToken: string,
   collectionName: string,
   docId: string,
-): Promise<void> {
-  await fetch(
+): Promise<boolean> {
+  const res = await fetch(
     `${baseUrl(projectId)}/${encodeURIComponent(collectionName)}/${encodeURIComponent(docId)}`,
     {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     },
   );
+  return res.ok || res.status === 404;
 }

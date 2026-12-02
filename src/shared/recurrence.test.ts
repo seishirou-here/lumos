@@ -200,6 +200,41 @@ test('multi-reminder offsets normalize, cap at 3, compute all triggers and compa
   assert.deepEqual(indexDoc.events[0].reminderOffsets, [1440, 30, 15]);
 });
 
+test('buildReminderIndexDoc prunes expired events and caps title/location length', () => {
+  const nowMs = Date.UTC(2026, 11, 2, 5, 0, 0); // 2026-12-02 12:00 WIB
+  const pastOneTime: CalendarEventItem = {
+    id: 'ev-past',
+    title: 'Event Lama',
+    start: '2026-11-20T09:00',
+    allDay: false,
+    reminderOffsets: [30],
+  };
+  const endedRecurring: CalendarEventItem = {
+    id: 'ev-ended-rec',
+    title: 'Kelas Semester Lalu',
+    start: '2026-09-01T08:00',
+    allDay: false,
+    recurrence: { freq: 'weekly', byWeekday: [2], until: '2026-11-25' },
+    reminderOffsets: [30],
+  };
+  const activeUpcoming: CalendarEventItem = {
+    id: 'ev-future',
+    title: 'A'.repeat(250),
+    location: 'B'.repeat(250),
+    start: '2026-12-05T10:00',
+    allDay: false,
+    reminderOffsets: [15],
+  };
+
+  const doc = buildReminderIndexDoc([pastOneTime, endedRecurring, activeUpcoming], nowMs);
+  assert.deepEqual(
+    doc.events.map((e) => e.id),
+    ['ev-future'],
+  );
+  assert.equal(doc.events[0].title.length, 160);
+  assert.equal(doc.events[0].location?.length, 160);
+});
+
 test('formatDateDDMMYYYY formats ISO dates and epoch timestamps in WIB', () => {
   assert.equal(formatDateDDMMYYYY('2026-11-30'), '30/11/2026');
   // 2026-11-30 17:30 UTC == 2026-12-01 00:30 WIB

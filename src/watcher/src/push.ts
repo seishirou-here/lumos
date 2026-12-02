@@ -10,11 +10,15 @@ import { getFirestoreDb } from './firebase.js';
 
 const PUSH_TOKENS_COLLECTION = 'pushTokens';
 const ONE_DAY_SECONDS = 24 * 60 * 60;
+const FCM_MULTICAST_CHUNK_SIZE = 500;
 
-const STALE_TOKEN_CODES = new Set([
+/**
+ * Only prune tokens on definitive unregistered / invalid-token errors.
+ * Never prune on generic `messaging/invalid-argument`, which also triggers on payload errors.
+ */
+export const STALE_TOKEN_CODES = new Set([
   'messaging/registration-token-not-registered',
   'messaging/invalid-registration-token',
-  'messaging/invalid-argument',
 ]);
 
 export interface PushPayload {
@@ -49,38 +53,42 @@ export async function sendPushToAllDevices(payload: PushPayload): Promise<PushRe
 
   const priority = payload.priority ?? 'high';
   const data: Record<string, string> = {
-    title: payload.title,
-    body: payload.body,
-    url: payload.url ?? '/',
+    title: payload.title.slice(0, 120),
+    body: payload.body.slice(0, 240),
+    url: (payload.url ?? '/').slice(0, 512),
     priority,
   };
-  if (payload.tag) data.tag = payload.tag;
+  if (payload.tag) data.tag = payload.tag.slice(0, 128);
 
-  const response = await getMessaging().sendEachForMulticast({
-    tokens: devices.map((d) => d.token),
-    data,
-    android: {
-      priority,
-    },
-    webpush: {
-      headers: { Urgency: priority, TTL: String(ONE_DAY_SECONDS) },
-    },
-  });
+  const messaging = getMessaging();
+  for (let offset = 0; offset < devices.length; offset += FCM_MULTICAST_CHUNK_SIZE) {
+    const chunk = devices.slice(offset, offset + FCM_MULTICAST_CHUNK_SIZE);
+    const response = await messaging.sendEachForMulticast({
+      tokens: chunk.map((d) => d.token),
+      data,
+      android: {
+        priority,
+      },
+      webpush: {
+        headers: { Urgency: priority, TTL: String(ONE_DAY_SECONDS) },
+      },
+    });
 
-  result.sent = response.successCount;
-  result.failed = response.failureCount;
+    result.sent += response.successCount;
+    result.failed += response.failureCount;
 
-  await Promise.all(
-    response.responses.map(async (res, index) => {
-      if (res.success) return;
-      const code = res.error?.code ?? 'unknown';
-      result.errors.push(`${code}: ${res.error?.message ?? ''}`.trim());
-      if (STALE_TOKEN_CODES.has(code)) {
-        await db.collection(PUSH_TOKENS_COLLECTION).doc(devices[index].id).delete();
-        result.pruned += 1;
-      }
-    }),
-  );
+    await Promise.all(
+      response.responses.map(async (res, index) => {
+        if (res.success) return;
+        const code = res.error?.code ?? 'unknown';
+        result.errors.push(`${code}: ${(res.error?.message ?? '').slice(0, 120)}`.trim());
+        if (STALE_TOKEN_CODES.has(code)) {
+          await db.collection(PUSH_TOKENS_COLLECTION).doc(chunk[index].id).delete().catch(() => {});
+          result.pruned += 1;
+        }
+      }),
+    );
+  }
 
   return result;
 }

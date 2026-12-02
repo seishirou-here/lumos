@@ -454,28 +454,40 @@ export function computeAllReminderTriggers(
 }
 
 /**
- * Build compact single-document `meta/reminderIndex` payload containing only events
- * with at least one active reminder (keeps Cloudflare 1m cron under 3% of Spark Free reads).
+ * Build compact single-document `meta/reminderIndex` payload containing only active/upcoming
+ * events with at least one reminder (keeps Cloudflare 1m cron under 3% of Spark Free reads
+ * and prevents unbounded historical growth toward Firestore's 1 MiB document cap).
  */
 export function buildReminderIndexDoc(
   events: CalendarEventItem[],
   updatedAt: number = Date.now(),
 ): ReminderIndexDoc {
+  const cutoffDate = addDays(formatLocalDate(new Date(updatedAt), 'Asia/Jakarta'), -2);
   const indexed: CalendarEventItem[] = [];
   for (const ev of events) {
     const offsets = getEffectiveReminderOffsets(ev);
     if (offsets.length === 0) continue;
+
+    // Prune clearly expired events (non-recurring ended >2 days ago, or recurring past `until`)
+    const hasRecurrence = Boolean(ev.recurrence && ev.recurrence.freq !== 'none');
+    if (hasRecurrence) {
+      if (ev.recurrence?.until && ev.recurrence.until < cutoffDate) continue;
+    } else {
+      const endParsed = parseEventDateTime(ev.end ?? ev.start);
+      if (endParsed && endParsed.date < cutoffDate) continue;
+    }
+
     const compact: CalendarEventItem = {
       id: ev.id,
-      title: ev.title,
+      title: ev.title.slice(0, 160),
       start: ev.start,
       allDay: ev.allDay,
       reminderMinutes: offsets[0],
       reminderOffsets: offsets,
     };
     if (ev.end) compact.end = ev.end;
-    if (ev.location) compact.location = ev.location;
-    if (ev.tags && ev.tags.length > 0) compact.tags = ev.tags;
+    if (ev.location) compact.location = ev.location.slice(0, 160);
+    if (ev.tags && ev.tags.length > 0) compact.tags = ev.tags.slice(0, 16);
     if (ev.recurrence && ev.recurrence.freq !== 'none') compact.recurrence = ev.recurrence;
     if (ev.reminderTime) compact.reminderTime = ev.reminderTime;
     indexed.push(compact);

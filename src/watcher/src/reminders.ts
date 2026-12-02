@@ -144,9 +144,22 @@ export interface ReminderCheckResult {
   skippedAlreadySent: number;
 }
 
+const MAX_PUSH_RETRIES_PER_REMINDER = 3;
+const toastedDedupIds = new Set<string>();
+const retryCountByDedupId = new Map<string, number>();
+
+function trackBoundedSet(set: Set<string>, key: string, maxEntries = 500): void {
+  if (set.size >= maxEntries) {
+    const oldest = set.values().next().value;
+    if (oldest !== undefined) set.delete(oldest);
+  }
+  set.add(key);
+}
+
 /**
  * Evaluate due reminders for the provided events and send high-priority FCM pushes.
- * Uses atomic `reminderLogs/{dedupId}.create()` so Watcher & GitHub Actions never double-send.
+ * Uses atomic `reminderLogs/{dedupId}.create()` so Watcher & Cloudflare Worker never double-send.
+ * Logs event IDs and dates only (never raw titles) so watcher.log and CI stdout cannot leak private schedules.
  */
 export async function checkAndDispatchDueReminders(
   db: Firestore,
@@ -195,7 +208,6 @@ export async function checkAndDispatchDueReminders(
           eventId: occ.eventId,
           occurrenceDate: occ.occurrenceDate,
           reminderMinutes: offsetMinutes,
-          title: occ.event.title,
           sentAt: nowMs,
           sentBy: options.source,
         });
@@ -214,11 +226,16 @@ export async function checkAndDispatchDueReminders(
       const title = `🔔 ${occ.event.title}`;
       const body = buildNotificationBody(occ, offsetMinutes);
 
-      // Dual-Device Alert: show native Windows Toast on laptop when running inside local watcher
-      if (options.source === 'watcher' && process.platform === 'win32') {
+      // Dual-Device Alert: show native Windows Toast at most once per dedupId
+      if (
+        options.source === 'watcher' &&
+        process.platform === 'win32' &&
+        !toastedDedupIds.has(dedupId)
+      ) {
+        trackBoundedSet(toastedDedupIds, dedupId);
         void sendWindowsToast(title, body).catch((toastErr) => {
           log(
-            `Calendar Windows Toast warning: ${toastErr instanceof Error ? toastErr.message : String(toastErr)}`,
+            `Calendar Windows Toast warning (${dedupId}): ${toastErr instanceof Error ? toastErr.message : String(toastErr)}`,
           );
         });
       }
@@ -233,21 +250,31 @@ export async function checkAndDispatchDueReminders(
         });
 
         if (pushRes.total > 0 && pushRes.sent === 0) {
-          // Release claim so a later tick can retry transient delivery failure
-          await logRef.delete().catch(() => {});
+          const attempts = (retryCountByDedupId.get(dedupId) ?? 0) + 1;
+          retryCountByDedupId.set(dedupId, attempts);
+          if (attempts < MAX_PUSH_RETRIES_PER_REMINDER) {
+            await logRef.delete().catch(() => {});
+          }
           log(
-            `Reminder push failed for "${occ.event.title}": ${pushRes.errors.join('; ') || '0 sent'}`,
+            `Reminder push failed (${dedupId}, attempt ${attempts}/${MAX_PUSH_RETRIES_PER_REMINDER}): ${pushRes.errors.length} error(s).`,
           );
         } else {
-          summary.sentCount += 1;
+          retryCountByDedupId.delete(dedupId);
+          if (pushRes.sent > 0) {
+            summary.sentCount += 1;
+          }
           log(
-            `Reminder sent (${options.source}, -${offsetMinutes}m) -> "${occ.event.title}" (${occ.occurrenceDate}) to ${pushRes.sent}/${pushRes.total} device(s).`,
+            `Reminder processed (${options.source}, id=${occ.eventId}, date=${occ.occurrenceDate}, -${offsetMinutes}m): ${pushRes.sent}/${pushRes.total} device(s).`,
           );
         }
       } catch (err) {
-        await logRef.delete().catch(() => {});
+        const attempts = (retryCountByDedupId.get(dedupId) ?? 0) + 1;
+        retryCountByDedupId.set(dedupId, attempts);
+        if (attempts < MAX_PUSH_RETRIES_PER_REMINDER) {
+          await logRef.delete().catch(() => {});
+        }
         log(
-          `Reminder push exception for "${occ.event.title}": ${err instanceof Error ? err.message : String(err)}`,
+          `Reminder push exception (${dedupId}, attempt ${attempts}/${MAX_PUSH_RETRIES_PER_REMINDER}): ${err instanceof Error ? err.message : String(err)}`,
         );
       }
     }
@@ -291,9 +318,9 @@ export function startCalendarReminderLoop(
     const indexDoc = buildReminderIndexDoc(events);
     const sig = JSON.stringify(indexDoc.events);
     if (sig === lastSyncedIndexSig) return;
-    lastSyncedIndexSig = sig;
     try {
       await db.collection(META_COLLECTION).doc(REMINDER_INDEX_DOC_ID).set(indexDoc);
+      lastSyncedIndexSig = sig;
     } catch (err) {
       log(
         `Failed to sync meta/reminderIndex: ${err instanceof Error ? err.message : String(err)}`,

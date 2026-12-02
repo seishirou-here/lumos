@@ -6,6 +6,13 @@ import {
   decodeFirestoreValue,
   encodeFirestoreValue,
 } from './firestoreRest.ts';
+import { parseServiceAccountJson } from './googleAuth.ts';
+import {
+  buildFcmMessageBody,
+  resolveFcmHttpsLink,
+  STALE_ERROR_CODES,
+  verifyBearerSecret,
+} from './workerSecurity.ts';
 
 test('Firestore REST value encoder/decoder round-trips nested reminder payloads cleanly', () => {
   const original = {
@@ -55,4 +62,48 @@ test('Firestore REST value encoder/decoder round-trips nested reminder payloads 
     1440,
     30,
   ]);
+});
+
+test('FCM payload builder omits relative fcm_options.link and never prunes INVALID_ARGUMENT', () => {
+  assert.equal(STALE_ERROR_CODES.has('INVALID_ARGUMENT'), false);
+  assert.equal(STALE_ERROR_CODES.has('UNREGISTERED'), true);
+  assert.equal(STALE_ERROR_CODES.has('SENDER_ID_MISMATCH'), true);
+
+  // Relative URL without APP_ORIGIN omits webpush.fcm_options so FCM v1 does not reject with INVALID_ARGUMENT
+  assert.equal(resolveFcmHttpsLink('/?tab=today'), undefined);
+  const bodyNoOrigin = buildFcmMessageBody('tok-1', {
+    title: 'Tes',
+    body: 'Isi',
+    url: '/?tab=calendar&event=1',
+  }) as { message: { webpush: Record<string, unknown> } };
+  assert.equal('fcm_options' in bodyNoOrigin.message.webpush, false);
+
+  // With valid HTTPS APP_ORIGIN, same-origin path resolves to HTTPS link; cross-origin is rejected
+  assert.equal(
+    resolveFcmHttpsLink('/?tab=today', 'https://lumos-project-shiro.web.app'),
+    'https://lumos-project-shiro.web.app/?tab=today',
+  );
+  assert.equal(
+    resolveFcmHttpsLink('https://evil.example/phish', 'https://lumos-project-shiro.web.app'),
+    undefined,
+  );
+});
+
+test('parseServiceAccountJson pins Google OAuth2 token_uri and verifyBearerSecret checks exact Bearer token', async () => {
+  assert.throws(() =>
+    parseServiceAccountJson(
+      JSON.stringify({
+        project_id: 'p',
+        client_email: 'a@b.iam.gserviceaccount.com',
+        private_key: 'dummy',
+        token_uri: 'https://evil.example/token',
+      }),
+    ),
+  );
+
+  assert.equal(await verifyBearerSecret('Bearer super-secret-token', 'super-secret-token'), true);
+  assert.equal(await verifyBearerSecret('Bearer wrong-secret', 'super-secret-token'), false);
+  assert.equal(await verifyBearerSecret('super-secret-token', 'super-secret-token'), false);
+  assert.equal(await verifyBearerSecret(null, 'super-secret-token'), false);
+  assert.equal(await verifyBearerSecret('Bearer ', ''), false);
 });

@@ -13,19 +13,25 @@ import { sendFcmPushToAll } from './fcmRest.js';
 import {
   claimReminderLog,
   deleteFirestoreDoc,
+  fetchPushTokens,
   fetchReminderIndexEvents,
+  type PushTokenDevice,
 } from './firestoreRest.js';
 import { getGoogleAccessToken, parseServiceAccountJson } from './googleAuth.js';
+import { verifyBearerSecret } from './workerSecurity.js';
 
 export interface WorkerEnv {
   FIREBASE_SERVICE_ACCOUNT_JSON: string;
   MORNING_BRIEFING_ENABLED?: string;
   MORNING_BRIEFING_HOUR_WIB?: string;
   WORKER_HEALTH_SECRET?: string;
+  /** Optional HTTPS origin for `webpush.fcm_options.link` (e.g. `https://lumos-project-shiro.web.app`). */
+  APP_ORIGIN?: string;
 }
 
 const WIB_TIMEZONE = 'Asia/Jakarta';
 const MAX_LATENESS_MS = 90 * 60_000;
+const TRANSIENT_RETRY_WINDOW_MS = 15 * 60_000;
 
 function makeDedupDocId(occ: CalendarOccurrence, offsetMinutes: number): string {
   return `${occ.eventId}_${occ.occurrenceDate}_${offsetMinutes}`.replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -86,6 +92,16 @@ async function runReminderTick(env: WorkerEnv, nowMs = Date.now()): Promise<Tick
   const todayWib = formatLocalDate(new Date(nowMs), WIB_TIMEZONE);
   const occurrences = expandAllEvents(events, addDays(todayWib, -1), addDays(todayWib, 2));
 
+  // Lazy once-per-tick fetch of pushTokens so multiple due reminders stay well within
+  // Cloudflare Workers Free's 50-subrequest limit.
+  let cachedDevices: PushTokenDevice[] | null = null;
+  const getDevices = async (): Promise<PushTokenDevice[]> => {
+    if (cachedDevices === null) {
+      cachedDevices = await fetchPushTokens(creds.project_id, accessToken);
+    }
+    return cachedDevices;
+  };
+
   // 1. Dispatch due event reminders
   for (const occ of occurrences) {
     const triggers = computeAllReminderTriggers(occ, DEFAULT_WIB_OFFSET_MINUTES);
@@ -99,7 +115,6 @@ async function runReminderTick(env: WorkerEnv, nowMs = Date.now()): Promise<Tick
         eventId: occ.eventId,
         occurrenceDate: occ.occurrenceDate,
         reminderMinutes: offsetMinutes,
-        title: occ.event.title,
         sentAt: nowMs,
         sentBy: 'cloudflare-worker',
       });
@@ -110,25 +125,36 @@ async function runReminderTick(env: WorkerEnv, nowMs = Date.now()): Promise<Tick
       }
 
       const url = `/?tab=calendar&event=${encodeURIComponent(occ.eventId)}&date=${encodeURIComponent(occ.occurrenceDate)}`;
+      const canRetryTransient = nowMs - triggerMs <= TRANSIENT_RETRY_WINDOW_MS;
       try {
-        const pushRes = await sendFcmPushToAll(creds.project_id, accessToken, {
-          title: `🔔 ${occ.event.title}`,
-          body: buildBody(occ, offsetMinutes),
-          url,
-          tag: `lumos-cal-${occ.eventId}-${occ.occurrenceDate}-${offsetMinutes}`,
-          priority: 'high',
-        });
+        const devices = await getDevices();
+        const pushRes = await sendFcmPushToAll(
+          creds.project_id,
+          accessToken,
+          {
+            title: `🔔 ${occ.event.title}`,
+            body: buildBody(occ, offsetMinutes),
+            url,
+            tag: `lumos-cal-${occ.eventId}-${occ.occurrenceDate}-${offsetMinutes}`,
+            priority: 'high',
+          },
+          { devices, appOrigin: env.APP_ORIGIN },
+        );
         if (pushRes.total > 0 && pushRes.sent === 0) {
-          await deleteFirestoreDoc(creds.project_id, accessToken, 'reminderLogs', dedupId).catch(
-            () => {},
-          );
-        } else {
+          if (canRetryTransient) {
+            await deleteFirestoreDoc(creds.project_id, accessToken, 'reminderLogs', dedupId).catch(
+              () => false,
+            );
+          }
+        } else if (pushRes.sent > 0) {
           summary.sentCount += 1;
         }
       } catch {
-        await deleteFirestoreDoc(creds.project_id, accessToken, 'reminderLogs', dedupId).catch(
-          () => {},
-        );
+        if (canRetryTransient) {
+          await deleteFirestoreDoc(creds.project_id, accessToken, 'reminderLogs', dedupId).catch(
+            () => false,
+          );
+        }
       }
     }
   }
@@ -159,14 +185,38 @@ async function runReminderTick(env: WorkerEnv, nowMs = Date.now()): Promise<Tick
             .map((o) => `${o.allDay ? 'Seharian' : o.startTime} ${o.event.title}`)
             .join(' · ');
           const extra = todayOccs.length > 3 ? ` (+${todayOccs.length - 3} lagi)` : '';
-          await sendFcmPushToAll(creds.project_id, accessToken, {
-            title: `☀️ Jadwal Hari Ini (${todayOccs.length})`,
-            body: `${preview}${extra}`,
-            url: '/?tab=today',
-            tag: briefingId,
-            priority: 'normal',
-          });
-          summary.morningBriefingSent = true;
+          try {
+            const devices = await getDevices();
+            const pushRes = await sendFcmPushToAll(
+              creds.project_id,
+              accessToken,
+              {
+                title: `☀️ Jadwal Hari Ini (${todayOccs.length})`,
+                body: `${preview}${extra}`,
+                url: '/?tab=today',
+                tag: briefingId,
+                priority: 'normal',
+              },
+              { devices, appOrigin: env.APP_ORIGIN },
+            );
+            if (pushRes.total > 0 && pushRes.sent === 0) {
+              await deleteFirestoreDoc(
+                creds.project_id,
+                accessToken,
+                'reminderLogs',
+                briefingId,
+              ).catch(() => false);
+            } else if (pushRes.sent > 0) {
+              summary.morningBriefingSent = true;
+            }
+          } catch {
+            await deleteFirestoreDoc(
+              creds.project_id,
+              accessToken,
+              'reminderLogs',
+              briefingId,
+            ).catch(() => false);
+          }
         }
       }
     }
@@ -200,7 +250,7 @@ export default {
         return Response.json({ error: 'Manual trigger disabled' }, { status: 403 });
       }
       const auth = request.headers.get('Authorization');
-      if (auth !== `Bearer ${env.WORKER_HEALTH_SECRET}`) {
+      if (!(await verifyBearerSecret(auth, env.WORKER_HEALTH_SECRET))) {
         return Response.json({ error: 'Unauthorized' }, { status: 401 });
       }
       const summary = await runReminderTick(env);
