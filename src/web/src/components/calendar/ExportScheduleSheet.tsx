@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Calendar as CalendarIcon,
   Check,
   Code2,
@@ -24,6 +25,7 @@ import {
   generateMarkdownExport,
   generatePlainTextExport,
   generateXlsxBytes,
+  hasPrivateTagSelected,
   isTagPrivate,
   resolveExportRange,
   type ExportFormatId,
@@ -42,6 +44,8 @@ interface ExportScheduleSheetProps {
   tags: CalendarTagItem[];
   /** Currently active/visible tag IDs in CalendarView (used for "Ikuti Kalender" preset). */
   activeCalendarTagIds: string[];
+  /** True once Firestore `calendarTags` has delivered its initial snapshot (prevents custom private tag race). */
+  tagsHydrated?: boolean;
   onClose: () => void;
 }
 
@@ -125,6 +129,7 @@ export function ExportScheduleSheet({
   events,
   tags,
   activeCalendarTagIds,
+  tagsHydrated = true,
   onClose,
 }: ExportScheduleSheetProps) {
   const todayWib = useMemo(() => formatLocalDate(new Date(), 'Asia/Jakarta'), []);
@@ -163,13 +168,15 @@ export function ExportScheduleSheet({
       setIncludeUntagged(false);
       setIncludeDescription(false);
     } else if (nextPreset === 'active') {
-      setSelectedTagIds(activeCalendarTagIds.length > 0 ? activeCalendarTagIds : allTagIds);
-      setExcludePrivateTags(false);
-      setIncludeUntagged(true);
+      const nextIds =
+        activeCalendarTagIds.length > 0 ? activeCalendarTagIds : nonPrivateTagIds;
+      setSelectedTagIds(nextIds);
+      setExcludePrivateTags(!hasPrivateTagSelected(nextIds, tags));
+      setIncludeUntagged(false);
       setIncludeDescription(false);
     } else if (nextPreset === 'custom') {
       setSelectedTagIds([]);
-      setExcludePrivateTags(false);
+      setExcludePrivateTags(true);
       setIncludeUntagged(false);
       setIncludeDescription(false);
     } else if (nextPreset === 'backup') {
@@ -188,9 +195,8 @@ export function ExportScheduleSheet({
       : [...selectedTagIds, tag.id];
     setSelectedTagIds(next);
     setPreset('custom');
-    if (!exists && isTagPrivate(tag)) {
-      setExcludePrivateTags(false);
-    }
+    // Keep private-tag exclusion automatically enforced whenever no private tag is selected
+    setExcludePrivateTags(!hasPrivateTagSelected(next, tags));
   };
 
   const selectOnlyTag = (tag: CalendarTagItem) => {
@@ -502,12 +508,29 @@ export function ExportScheduleSheet({
                   className="h-4 w-4 accent-[rgb(var(--lumos-accent))]"
                 />
               </label>
+
+              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-lumos-line/60 bg-lumos-surface/60 px-3 py-2 sm:col-span-2">
+                <span className="text-[11px] text-zinc-300">
+                  Kecualikan jadwal bertag Privat (termasuk tag ganda)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={excludePrivateTags}
+                  onChange={(e) => setExcludePrivateTags(e.target.checked)}
+                  className="h-4 w-4 accent-[rgb(var(--lumos-accent))]"
+                />
+              </label>
             </div>
 
-            {excludePrivateTags && (
+            {excludePrivateTags ? (
               <p className="flex items-center gap-1.5 text-[10.5px] text-emerald-300/90">
                 <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
                 Proteksi aktif: event bertag ganda yang memuat tag Privat tetap dikecualikan.
+              </p>
+            ) : (
+              <p className="flex items-center gap-1.5 text-[10.5px] text-amber-300/90">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                Perhatian: jadwal bertag Privat dapat ikut terekspor. Aktifkan proteksi di atas sebelum dibagikan ke orang lain.
               </p>
             )}
           </div>
@@ -619,14 +642,16 @@ export function ExportScheduleSheet({
         {/* Footer Actions */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-lumos-line/60 px-5 py-3.5 pb-safe sm:pb-3.5">
           <span className="text-xs font-medium tabular-nums text-zinc-400">
-            {itemCount} {formatId === 'ics' || formatId === 'json' ? 'jadwal' : 'entri'} siap
+            {!tagsHydrated
+              ? 'Memuat daftar tag privat...'
+              : `${itemCount} ${formatId === 'ics' || formatId === 'json' ? 'jadwal' : 'entri'} siap`}
           </span>
 
           <div className="flex items-center gap-2">
             {activeFormat.copyable && (
               <button
                 type="button"
-                disabled={itemCount === 0}
+                disabled={!tagsHydrated || itemCount === 0}
                 onClick={() => void handleCopy()}
                 className="flex min-h-10 items-center gap-1.5 rounded-xl border border-lumos-line bg-lumos-elevated px-3.5 text-xs font-medium text-zinc-200 transition-colors hover:border-lumos-line-strong active:scale-95 disabled:opacity-45"
               >
@@ -646,7 +671,7 @@ export function ExportScheduleSheet({
 
             <button
               type="button"
-              disabled={itemCount === 0}
+              disabled={!tagsHydrated || itemCount === 0}
               onClick={handleDownload}
               className="flex min-h-10 items-center gap-1.5 rounded-xl bg-lumos-accent px-4 text-xs font-semibold text-lumos-accent-ink shadow-md shadow-lumos-accent/20 transition-colors hover:bg-lumos-accent-soft active:scale-95 disabled:opacity-45"
             >

@@ -168,6 +168,25 @@ export function resolveExportRange(
 }
 
 /**
+ * Return true when any selected tag ID corresponds to a private tag (custom `isPrivate`
+ * or built-in `#personal`/`#pribadi`). Used by Export UI to keep `excludePrivateTags`
+ * automatically enabled whenever zero private tags are selected.
+ */
+export function hasPrivateTagSelected(
+  selectedTagIds: string[],
+  tags: CalendarTagItem[],
+): boolean {
+  const privateSet = new Set<string>(['personal', 'pribadi']);
+  for (const tag of tags) {
+    if (isTagPrivate(tag)) {
+      privateSet.add(tag.id.toLowerCase());
+      privateSet.add(tag.name.toLowerCase());
+    }
+  }
+  return selectedTagIds.some((id) => privateSet.has(id.toLowerCase()));
+}
+
+/**
  * Filter CalendarEventItems according to selected tag IDs & privacy guardrails.
  * Guarantees multi-tagged events with a private tag (e.g. `#kuliah` + `#personal`)
  * are excluded whenever `excludePrivateTags` is true.
@@ -298,7 +317,7 @@ export function generateIcsExport(
     const isAllDay = ev.allDay !== false && !parsedStart.time;
 
     lines.push('BEGIN:VEVENT');
-    lines.push(`UID:${ev.id}@lumos.app`);
+    lines.push(`UID:${ev.id.replace(/[\r\n]+/g, '')}@lumos.app`);
     lines.push(`DTSTAMP:${dtStamp}`);
     lines.push(`SUMMARY:${escapeIcsText(ev.title)}`);
 
@@ -406,10 +425,21 @@ function buildTabularRows(
 // ── 2. CSV (UTF-8 BOM — Google Sheets, Notion DB, Airtable, Excel) ──────
 
 function escapeCsvCell(value: string): string {
-  if (/[",\r\n]/.test(value)) {
-    return `"${value.replace(/"/g, '""')}"`;
+  // Defense-in-depth: neutralize leading spreadsheet formula triggers (`=`, `+`, `@`, `\t`, `\r`,
+  // or `-` followed by additional text) while leaving the standalone `-` empty placeholder intact.
+  const first = value[0];
+  const needsFormulaGuard =
+    first === '=' ||
+    first === '+' ||
+    first === '@' ||
+    first === '\t' ||
+    first === '\r' ||
+    (first === '-' && value.length > 1);
+  const safe = needsFormulaGuard ? `'${value}` : value;
+  if (/[",\r\n]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
   }
-  return value;
+  return safe;
 }
 
 export function generateCsvExport(
@@ -737,6 +767,8 @@ function buildStoreZip(entries: Array<{ name: string; data: Uint8Array }>): Uint
 
 function escapeXml(raw: string): string {
   return raw
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')

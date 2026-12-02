@@ -8,10 +8,12 @@ import {
   type Auth,
 } from 'firebase/auth';
 import {
+  clearIndexedDbPersistence,
   getFirestore,
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
+  terminate,
   type Firestore,
 } from 'firebase/firestore';
 
@@ -90,7 +92,49 @@ export async function signInWithGoogle(): Promise<void> {
   }
 }
 
-export async function signOutUser(): Promise<void> {
+export interface SignOutOptions {
+  /**
+   * When true (default for explicit owner sign-out), revokes FCM push tokens while still
+   * authorized and clears Firestore's persisted IndexedDB cache so shared browsers retain
+   * neither push subscriptions nor cached memos/events.
+   */
+  revokePushAndClearCache?: boolean;
+}
+
+export async function signOutUser(options: SignOutOptions = {}): Promise<void> {
   if (!auth) return;
+  const shouldCleanup = options.revokePushAndClearCache !== false;
+
+  if (shouldCleanup) {
+    try {
+      const { disablePush } = await import('./push');
+      await Promise.race([
+        disablePush(),
+        new Promise<void>((resolve) => setTimeout(resolve, 4_000)),
+      ]);
+    } catch {
+      // Proceed with sign-out even if browser push APIs or network are unavailable.
+    }
+  }
+
   await signOut(auth);
+
+  if (shouldCleanup && dbInstance) {
+    let terminated = false;
+    try {
+      await Promise.race([
+        (async () => {
+          await terminate(dbInstance);
+          terminated = true;
+          await clearIndexedDbPersistence(dbInstance);
+        })(),
+        new Promise<void>((resolve) => setTimeout(resolve, 2_500)),
+      ]);
+    } catch {
+      // Multi-tab contention can prevent immediate IndexedDB deletion; reload still resets state.
+    }
+    if (terminated && typeof window !== 'undefined') {
+      window.location.reload();
+    }
+  }
 }

@@ -68,6 +68,7 @@ interface CalendarViewProps {
   /** Shared calendar events & tags hydrated at workspace level (falls back to local subscription if omitted). */
   sharedEvents?: CalendarEventItem[];
   sharedTags?: CalendarTagItem[];
+  sharedTagsHydrated?: boolean;
   sharedSyncError?: string | null;
   /** Optional event ID opened from an FCM notification deep-link (`/?tab=calendar&event=<id>`). */
   deepLinkEventId?: string | null;
@@ -82,6 +83,7 @@ interface CalendarViewProps {
 export function CalendarView({
   sharedEvents,
   sharedTags,
+  sharedTagsHydrated,
   sharedSyncError,
   deepLinkEventId,
   deepLinkDate,
@@ -93,10 +95,12 @@ export function CalendarView({
 
   const [localEvents, setLocalEvents] = useState<CalendarEventItem[]>([]);
   const [localTags, setLocalTags] = useState<CalendarTagItem[]>(DEFAULT_CALENDAR_TAGS);
+  const [localTagsHydrated, setLocalTagsHydrated] = useState(false);
   const [localSyncError, setLocalSyncError] = useState<string | null>(null);
 
   const events = sharedEvents ?? localEvents;
   const tags = sharedTags ?? localTags;
+  const tagsHydrated = sharedTags !== undefined ? (sharedTagsHydrated ?? true) : localTagsHydrated;
   const syncError = sharedSyncError ?? localSyncError;
 
   const [desktopView, setDesktopView] = useState<DesktopViewMode>('month');
@@ -133,12 +137,16 @@ export function CalendarView({
       },
       (err) => {
         console.error('Lumos Calendar: failed to subscribe to events:', err);
+        if (/permission|insufficient/i.test(err.message)) {
+          setLocalEvents([]);
+        }
         setLocalSyncError(err.message);
       },
     );
     const unsubTags = subscribeCalendarTags(
       (cloudTags) => {
         setLocalTags(cloudTags);
+        setLocalTagsHydrated(true);
       },
       (err) => {
         console.error('Lumos Calendar: failed to subscribe to tags:', err);
@@ -959,6 +967,7 @@ export function CalendarView({
         <ExportScheduleSheet
           events={events}
           tags={tags}
+          tagsHydrated={tagsHydrated}
           activeCalendarTagIds={
             mobileTagFilter !== 'all'
               ? [mobileTagFilter]

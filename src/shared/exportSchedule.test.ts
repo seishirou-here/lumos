@@ -9,6 +9,7 @@ import {
   generateMarkdownExport,
   generatePlainTextExport,
   generateXlsxBytes,
+  hasPrivateTagSelected,
   isTagPrivate,
   resolveExportRange,
 } from './exportSchedule.ts';
@@ -164,4 +165,43 @@ test('CSV, Markdown, Plain Text, JSON, and native XLSX generators produce valid 
   const decoded = new TextDecoder().decode(xlsxBytes);
   assert.match(decoded, /xl\/worksheets\/sheet1\.xml/);
   assert.match(decoded, /Kuliah Struktur Data/);
+});
+
+test('hasPrivateTagSelected and export sanitization enforce privacy guardrail and CSV/ICS/XML safety', () => {
+  assert.equal(hasPrivateTagSelected([], TAGS), false);
+  assert.equal(hasPrivateTagSelected(['kuliah', 'event'], TAGS), false);
+  assert.equal(hasPrivateTagSelected(['kuliah', 'personal'], TAGS), true);
+  assert.equal(hasPrivateTagSelected(['KESEHATAN'], TAGS), true);
+
+  // Formula-like title/location neutralized in CSV while standalone `-` placeholder remains intact
+  const crafted: CalendarEventItem = {
+    id: 'ev-crafted\r\nSUMMARY:INJECTED',
+    title: '=HYPERLINK("https://example.invalid","x")',
+    start: '2026-12-06',
+    allDay: true,
+    location: '+1+1',
+    tags: ['kuliah'],
+  };
+  const occs = expandAllEvents([crafted], '2026-12-06', '2026-12-06');
+  const csv = generateCsvExport(occs, TAGS, { includeDescription: false });
+  assert.match(csv, /"'=HYPERLINK/);
+  assert.match(csv, /'\+1\+1/);
+  // Standalone `-` in all-day end time column is not prefixed with `'`
+  assert.match(csv, /Seharian,-,/);
+
+  const ics = generateIcsExport([crafted], TAGS, { includeDescription: false });
+  assert.match(ics, /UID:ev-craftedSUMMARY:INJECTED@lumos\.app/);
+  assert.doesNotMatch(ics, /UID:ev-crafted\r?\n/);
+
+  const xlsxBytes = generateXlsxBytes(
+    expandAllEvents(
+      [{ id: 'ev-ctrl', title: 'Bad\x00\x07Title', start: '2026-12-06', allDay: true }],
+      '2026-12-06',
+      '2026-12-06',
+    ),
+    TAGS,
+    { includeDescription: false },
+  );
+  const decodedXlsx = new TextDecoder().decode(xlsxBytes);
+  assert.match(decodedXlsx, /BadTitle/);
 });

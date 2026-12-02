@@ -8,7 +8,9 @@ import {
   type PrecacheEntry,
 } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
-import { CacheFirst, NetworkOnly } from 'workbox-strategies';
+import { CacheFirst } from 'workbox-strategies';
+
+import { isSameOriginUrl, resolveSafeNotificationUrl } from '../../shared/safeUrl';
 
 declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<PrecacheEntry | string>;
@@ -53,6 +55,8 @@ self.addEventListener('push', (event) => {
   const tag = data.tag || '';
   const isHighPriority = data.priority !== 'normal';
 
+  const safeUrl = resolveSafeNotificationUrl(data.url, self.location.origin);
+
   const options: ExtendedNotificationOptions = {
     body: data.body || fallback.body || '',
     icon: '/icon.svg',
@@ -61,7 +65,7 @@ self.addEventListener('push', (event) => {
     requireInteraction: isHighPriority,
     vibrate: isHighPriority ? [200, 100, 200, 100, 200] : [80, 40, 80],
     timestamp: Date.now(),
-    data: { url: data.url || '/' },
+    data: { url: safeUrl },
   };
 
   if (tag) {
@@ -75,9 +79,8 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
-  const rawUrl =
-    (event.notification.data as { url?: string } | undefined)?.url || '/';
-  const target = new URL(rawUrl, self.location.origin).href;
+  const rawUrl = (event.notification.data as { url?: unknown } | undefined)?.url;
+  const target = resolveSafeNotificationUrl(rawUrl, self.location.origin);
 
   event.waitUntil(
     (async () => {
@@ -86,13 +89,13 @@ self.addEventListener('notificationclick', (event) => {
         includeUncontrolled: true,
       });
       for (const client of windows) {
-        if (client.url.startsWith(self.location.origin)) {
+        if (isSameOriginUrl(client.url, self.location.origin)) {
           await client.focus();
           if (client.url !== target && 'navigate' in client) {
             try {
               await client.navigate(target);
             } catch {
-              // Cross-origin or uncontrolled client: focusing is enough.
+              // Uncontrolled client: focusing is enough.
             }
           }
           return;
@@ -136,5 +139,3 @@ registerRoute(
   }),
   'GET',
 );
-
-registerRoute(/\/api\/.*/i, new NetworkOnly(), 'GET');

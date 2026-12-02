@@ -24,16 +24,38 @@ export function AuthGate({ children }: AuthGateProps) {
     if (!auth) return;
 
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
-      if (nextUser && allowedEmail) {
-        const currentEmail = (nextUser.email ?? '').toLowerCase();
-        if (currentEmail !== allowedEmail) {
+      if (nextUser) {
+        if (import.meta.env.PROD && !allowedEmail) {
           setErrorMessage(
-            `Akun ${nextUser.email ?? 'ini'} tidak diizinkan mengakses Lumos. Gunakan akun pemilik.`,
+            'Konfigurasi VITE_ALLOWED_EMAIL wajib diisi pada build produksi untuk melindungi data pemilik.',
           );
           setUser(null);
           setLoading(false);
-          void signOutUser();
+          void signOutUser({ revokePushAndClearCache: false });
           return;
+        }
+
+        if (!nextUser.emailVerified) {
+          setErrorMessage(
+            `Email ${nextUser.email ?? 'akun ini'} belum terverifikasi. Gunakan akun Google pemilik yang terverifikasi.`,
+          );
+          setUser(null);
+          setLoading(false);
+          void signOutUser({ revokePushAndClearCache: false });
+          return;
+        }
+
+        if (allowedEmail) {
+          const currentEmail = (nextUser.email ?? '').toLowerCase();
+          if (currentEmail !== allowedEmail) {
+            setErrorMessage(
+              `Akun ${nextUser.email ?? 'ini'} tidak diizinkan mengakses Lumos. Gunakan akun pemilik.`,
+            );
+            setUser(null);
+            setLoading(false);
+            void signOutUser({ revokePushAndClearCache: false });
+            return;
+          }
         }
       }
 

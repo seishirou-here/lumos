@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { buildScheduleDraftFromMemo } from '@shared/memoDateParser';
 import { formatLocalDate } from '@shared/recurrence';
+import { isValidIsoDate } from '@shared/safeUrl';
 import type {
   CalendarEventItem,
   CalendarOccurrence,
@@ -54,10 +55,11 @@ function parseDeepLink(): {
           : tabParam === 'today'
             ? 'today'
             : null;
+    const rawDate = params.get('date');
     return {
       tab,
       eventId: params.get('event'),
-      date: params.get('date'),
+      date: isValidIsoDate(rawDate) ? rawDate : null,
     };
   } catch {
     return { tab: null, eventId: null, date: null };
@@ -74,6 +76,7 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const [memos, setMemos] = useState<MemoItem[]>([]);
   const [calendarEvents, setCalendarEvents] = useState<CalendarEventItem[]>([]);
   const [calendarTags, setCalendarTags] = useState<CalendarTagItem[]>(DEFAULT_CALENDAR_TAGS);
+  const [calendarTagsHydrated, setCalendarTagsHydrated] = useState(false);
   const [calendarSyncError, setCalendarSyncError] = useState<string | null>(null);
 
   const [selectedTag, setSelectedTag] = useState<string | undefined>(undefined);
@@ -118,6 +121,15 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
   }, []);
 
   useEffect(() => {
+    const isPermissionError = (err: Error): boolean => {
+      const code = (err as Error & { code?: string }).code ?? '';
+      return (
+        code === 'permission-denied' ||
+        code === 'unauthenticated' ||
+        /permission|insufficient/i.test(err.message)
+      );
+    };
+
     const unsubMemos = subscribeMemos(
       (cloudMemos, pendingWrites) => {
         setMemos(cloudMemos);
@@ -127,6 +139,9 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
       },
       (error) => {
         console.error('Lumos: Firestore subscription failed.', error);
+        if (isPermissionError(error)) {
+          setMemos([]);
+        }
         setSyncError(error.message);
         setIsHydrating(false);
       },
@@ -139,6 +154,9 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
       },
       (error) => {
         console.error('Lumos Calendar: failed to subscribe to events.', error);
+        if (isPermissionError(error)) {
+          setCalendarEvents([]);
+        }
         setCalendarSyncError(error.message);
       },
     );
@@ -146,9 +164,13 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
     const unsubTags = subscribeCalendarTags(
       (cloudTags) => {
         setCalendarTags(cloudTags);
+        setCalendarTagsHydrated(true);
       },
       (error) => {
         console.error('Lumos Calendar: failed to subscribe to tags.', error);
+        if (isPermissionError(error)) {
+          setCalendarTags(DEFAULT_CALENDAR_TAGS);
+        }
       },
     );
 
@@ -411,6 +433,7 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
             <CalendarView
               sharedEvents={calendarEvents}
               sharedTags={calendarTags}
+              sharedTagsHydrated={calendarTagsHydrated}
               sharedSyncError={calendarSyncError}
               deepLinkEventId={deepLinkEventId}
               deepLinkDate={deepLinkDate}
