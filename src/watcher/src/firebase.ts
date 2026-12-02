@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -8,6 +9,19 @@ import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+/** Reject symlinks / NTFS junctions so local file operations cannot be redirected. */
+export function assertNotSymlink(targetPath: string): void {
+  try {
+    const stat = fs.lstatSync(targetPath);
+    if (stat.isSymbolicLink()) {
+      throw new Error(`Refusing to access symlink/reparse point: ${targetPath}`);
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return;
+    throw err;
+  }
+}
 
 /** Resolve `src/watcher` directory whether running from `src/` or `dist/watcher/src/`. */
 export function getWatcherRoot(): string {
@@ -20,8 +34,17 @@ export function getWatcherRoot(): string {
 
 export function getWatcherDataDir(): string {
   const dir = path.join(getWatcherRoot(), 'data');
+  assertNotSymlink(dir);
   fs.mkdirSync(dir, { recursive: true });
+  assertNotSymlink(dir);
   return dir;
+}
+
+/** Preferred out-of-workspace user-local credential path on Windows (`%LOCALAPPDATA%\Lumos\service-account.json`). */
+export function getUserLocalServiceAccountPath(): string {
+  const localAppData =
+    process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+  return path.join(localAppData, 'Lumos', 'service-account.json');
 }
 
 export function getServiceAccountPath(): string {
@@ -31,6 +54,11 @@ export function getServiceAccountPath(): string {
   const envPath = process.env.LUMOS_SERVICE_ACCOUNT_PATH?.trim();
   if (envPath) {
     return path.isAbsolute(envPath) ? envPath : path.resolve(root, envPath);
+  }
+  // Prefer user-local path outside the git workspace when present
+  const userLocalPath = getUserLocalServiceAccountPath();
+  if (fs.existsSync(userLocalPath)) {
+    return userLocalPath;
   }
   return path.join(root, 'service-account.json');
 }

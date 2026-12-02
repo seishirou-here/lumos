@@ -1,15 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import type { MemoItem } from '../../shared/types.js';
 
-import { getFirestoreDb, getWatcherDataDir } from './firebase.js';
+import { assertNotSymlink, getFirestoreDb, getWatcherDataDir } from './firebase.js';
 import { sendWindowsToast } from './notify.js';
 import { startCalendarReminderLoop } from './reminders.js';
 
+const __filename = fileURLToPath(import.meta.url);
 const dataDir = getWatcherDataDir();
 const pidFile = path.join(dataDir, 'watcher.pid');
 const logFile = path.join(dataDir, 'watcher.log');
+const MAX_LOG_BYTES = 2 * 1024 * 1024; // 2 MiB rotation threshold
 
 const INITIAL_RETRY_MS = 5_000;
 const MAX_RETRY_MS = 30_000;
@@ -18,6 +21,12 @@ function log(message: string): void {
   const line = `[${new Date().toISOString()}] ${message}\n`;
   process.stdout.write(line);
   try {
+    assertNotSymlink(logFile);
+    if (fs.existsSync(logFile) && fs.statSync(logFile).size > MAX_LOG_BYTES) {
+      const backupLog = `${logFile}.1`;
+      assertNotSymlink(backupLog);
+      fs.renameSync(logFile, backupLog);
+    }
     fs.appendFileSync(logFile, line, 'utf8');
   } catch {
     // Ignore log write failures
@@ -29,13 +38,26 @@ function summarizeMemo(content: string): string {
   return compact.length > 90 ? `${compact.slice(0, 87)}...` : compact;
 }
 
+function readOwnPidFromFile(): number | null {
+  try {
+    assertNotSymlink(pidFile);
+    if (!fs.existsSync(pidFile)) return null;
+    const raw = fs.readFileSync(pidFile, 'utf8').trim();
+    if (raw.startsWith('{')) {
+      const parsed = JSON.parse(raw) as { pid?: unknown };
+      return typeof parsed.pid === 'number' && Number.isInteger(parsed.pid) ? parsed.pid : null;
+    }
+    const num = Number(raw);
+    return Number.isInteger(num) ? num : null;
+  } catch {
+    return null;
+  }
+}
+
 function cleanupPid(): void {
   try {
-    if (fs.existsSync(pidFile)) {
-      const current = fs.readFileSync(pidFile, 'utf8').trim();
-      if (current === String(process.pid)) {
-        fs.unlinkSync(pidFile);
-      }
+    if (readOwnPidFromFile() === process.pid) {
+      fs.unlinkSync(pidFile);
     }
   } catch {
     // Ignore cleanup errors
@@ -43,7 +65,13 @@ function cleanupPid(): void {
 }
 
 async function main(): Promise<void> {
-  fs.writeFileSync(pidFile, String(process.pid), 'utf8');
+  assertNotSymlink(pidFile);
+  const pidMeta = JSON.stringify({
+    pid: process.pid,
+    startedAt: Date.now(),
+    script: path.resolve(__filename),
+  });
+  fs.writeFileSync(pidFile, pidMeta, 'utf8');
   log(`Lumos #agy watcher started (PID ${process.pid}).`);
 
   const db = getFirestoreDb();
@@ -130,7 +158,7 @@ async function main(): Promise<void> {
           }
 
           for (const memo of newlyArrived) {
-            log(`New #agy memo received (${memo.id}): ${summarizeMemo(memo.content)}`);
+            log(`New #agy memo received (id=${memo.id}).`);
             try {
               await sendWindowsToast(
                 'Lumos · Memo #agy baru dari HP',

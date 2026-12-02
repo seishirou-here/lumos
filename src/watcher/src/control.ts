@@ -4,14 +4,21 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {
+  assertNotSymlink,
   getFirestoreDb,
   getServiceAccountPath,
   getWatcherDataDir,
   getWatcherRoot,
   hasServiceAccount,
 } from './firebase.js';
+import { getPinnedPowerShellExe } from './notify.js';
 
 const STARTUP_VBS_NAME = 'LumosAgyWatcher.vbs';
+
+function getSystem32Binary(exeName: string): string {
+  const systemRoot = process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows';
+  return path.join(systemRoot, 'System32', exeName);
+}
 
 function getPaths() {
   const watcherRoot = getWatcherRoot();
@@ -29,47 +36,136 @@ function getPaths() {
   };
 }
 
-function readRunningPid(pidFile: string): number | null {
+interface ParsedPidRecord {
+  pid: number;
+  script?: string;
+}
+
+function parsePidFile(pidFile: string): ParsedPidRecord | null {
+  assertNotSymlink(pidFile);
   if (!fs.existsSync(pidFile)) return null;
   const raw = fs.readFileSync(pidFile, 'utf8').trim();
+  if (!raw) return null;
+
+  if (raw.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw) as { pid?: unknown; script?: unknown };
+      if (typeof parsed.pid === 'number' && Number.isInteger(parsed.pid) && parsed.pid > 0) {
+        return {
+          pid: parsed.pid,
+          script: typeof parsed.script === 'string' ? parsed.script : undefined,
+        };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
   const pid = Number(raw);
   if (!Number.isInteger(pid) || pid <= 0) return null;
+  return { pid };
+}
 
+/**
+ * Verify that `pid` actually belongs to a Node.js process running Lumos `watcher.js`
+ * before trusting it for status or termination (prevents killing unrelated processes on PID reuse).
+ */
+function isConfirmedWatcherProcess(pid: number, expectedScript: string): boolean {
+  if (process.platform !== 'win32') return true;
   try {
-    process.kill(pid, 0);
-    return pid;
+    const psScript = `
+$p = Get-CimInstance Win32_Process -Filter "ProcessId = ${pid}" -ErrorAction SilentlyContinue
+if ($null -eq $p) { exit 2 }
+Write-Output "$($p.Name)|$($p.CommandLine)"
+`;
+    const out = execFileSync(
+      getPinnedPowerShellExe(),
+      ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', psScript],
+      { encoding: 'utf8', timeout: 8_000, windowsHide: true },
+    ).trim();
+    const sepIdx = out.indexOf('|');
+    if (sepIdx === -1) return false;
+    const imageName = out.slice(0, sepIdx).trim().toLowerCase();
+    const cmdLine = out.slice(sepIdx + 1).trim().toLowerCase();
+    const scriptNorm = path.resolve(expectedScript).toLowerCase();
+    return (
+      imageName === 'node.exe' &&
+      (cmdLine.includes(scriptNorm) || cmdLine.includes('watcher.js'))
+    );
   } catch {
-    return null;
+    return false;
   }
 }
 
-function buildHiddenVbsContent(watcherScript: string): string {
-  const nodeExe = process.execPath.replace(/"/g, '""');
-  const scriptEscaped = watcherScript.replace(/"/g, '""');
+function readRunningPid(pidFile: string, watcherScript: string): number | null {
+  const record = parsePidFile(pidFile);
+  if (!record) return null;
+
+  try {
+    process.kill(record.pid, 0);
+  } catch {
+    return null;
+  }
+
+  if (!isConfirmedWatcherProcess(record.pid, record.script ?? watcherScript)) {
+    return null;
+  }
+  return record.pid;
+}
+
+function buildHiddenVbsContent(watcherScript: string, watcherRoot: string): string {
+  const resolvedNode = path.resolve(process.execPath);
+  const resolvedScript = path.resolve(watcherScript);
+  const resolvedCwd = path.resolve(watcherRoot);
+  if (/[%\r\n]/.test(resolvedNode) || /[%\r\n]/.test(resolvedScript) || /[%\r\n]/.test(resolvedCwd)) {
+    throw new Error('Refusing to generate VBS launcher for path containing "%" or newline characters.');
+  }
+  const nodeExe = resolvedNode.replace(/"/g, '""');
+  const scriptEscaped = resolvedScript.replace(/"/g, '""');
+  const cwdEscaped = resolvedCwd.replace(/"/g, '""');
   return [
     'Set WshShell = CreateObject("WScript.Shell")',
+    `WshShell.CurrentDirectory = "${cwdEscaped}"`,
     `WshShell.Run """${nodeExe}"" ""${scriptEscaped}""", 0, False`,
     '',
   ].join('\r\n');
 }
 
-function enableAutoStart(vbsLauncher: string, startupDir: string, startupVbs: string, watcherScript: string): void {
-  const content = buildHiddenVbsContent(watcherScript);
+function enableAutoStart(
+  vbsLauncher: string,
+  startupDir: string,
+  startupVbs: string,
+  watcherScript: string,
+  watcherRoot: string,
+): void {
+  const content = buildHiddenVbsContent(watcherScript, watcherRoot);
+  assertNotSymlink(vbsLauncher);
   fs.writeFileSync(vbsLauncher, content, 'utf8');
+  assertNotSymlink(startupDir);
   fs.mkdirSync(startupDir, { recursive: true });
+  assertNotSymlink(startupVbs);
   fs.writeFileSync(startupVbs, content, 'utf8');
 }
 
-function disableAutoStart(startupVbs: string): boolean {
+function disableAutoStart(startupVbs: string, vbsLauncher: string): boolean {
+  let removed = false;
+  assertNotSymlink(startupVbs);
   if (fs.existsSync(startupVbs)) {
     fs.unlinkSync(startupVbs);
-    return true;
+    removed = true;
   }
-  return false;
+  assertNotSymlink(vbsLauncher);
+  if (fs.existsSync(vbsLauncher)) {
+    fs.unlinkSync(vbsLauncher);
+  }
+  return removed;
 }
 
-function startBackgroundProcess(vbsLauncher: string): void {
-  const child = spawn('wscript.exe', [vbsLauncher], {
+function startBackgroundProcess(vbsLauncher: string, watcherRoot: string): void {
+  assertNotSymlink(vbsLauncher);
+  const child = spawn(getSystem32Binary('wscript.exe'), [vbsLauncher], {
+    cwd: watcherRoot,
     detached: true,
     stdio: 'ignore',
     windowsHide: true,
@@ -77,9 +173,10 @@ function startBackgroundProcess(vbsLauncher: string): void {
   child.unref();
 }
 
-function stopRunningProcess(pidFile: string): boolean {
-  const pid = readRunningPid(pidFile);
+function stopRunningProcess(pidFile: string, watcherScript: string): boolean {
+  const pid = readRunningPid(pidFile, watcherScript);
   if (!pid) {
+    assertNotSymlink(pidFile);
     if (fs.existsSync(pidFile)) fs.unlinkSync(pidFile);
     return false;
   }
@@ -88,8 +185,9 @@ function stopRunningProcess(pidFile: string): boolean {
     process.kill(pid, 'SIGTERM');
   } catch {
     try {
-      execFileSync('taskkill.exe', ['/PID', String(pid), '/F'], {
+      execFileSync(getSystem32Binary('taskkill.exe'), ['/PID', String(pid), '/F'], {
         stdio: 'ignore',
+        timeout: 8_000,
         windowsHide: true,
       });
     } catch {
@@ -97,6 +195,7 @@ function stopRunningProcess(pidFile: string): boolean {
     }
   }
 
+  assertNotSymlink(pidFile);
   if (fs.existsSync(pidFile)) fs.unlinkSync(pidFile);
   return true;
 }
@@ -110,9 +209,9 @@ function ensureBuilt(watcherScript: string): void {
 }
 
 async function handleInstallOrStart(): Promise<void> {
-  const { pidFile, vbsLauncher, startupDir, startupVbs, watcherScript } = getPaths();
+  const { watcherRoot, pidFile, vbsLauncher, startupDir, startupVbs, watcherScript } = getPaths();
   ensureBuilt(watcherScript);
-  enableAutoStart(vbsLauncher, startupDir, startupVbs, watcherScript);
+  enableAutoStart(vbsLauncher, startupDir, startupVbs, watcherScript, watcherRoot);
   console.log(`Auto-start Windows aktif (${startupVbs}).`);
 
   if (!hasServiceAccount()) {
@@ -123,8 +222,8 @@ async function handleInstallOrStart(): Promise<void> {
     return;
   }
 
-  if (!readRunningPid(pidFile)) {
-    startBackgroundProcess(vbsLauncher);
+  if (!readRunningPid(pidFile, watcherScript)) {
+    startBackgroundProcess(vbsLauncher, watcherRoot);
     console.log('Lumos #agy watcher dijalankan di background.');
   } else {
     console.log('Lumos #agy watcher sudah berjalan.');
@@ -132,11 +231,11 @@ async function handleInstallOrStart(): Promise<void> {
 }
 
 function handleStop(): void {
-  const { pidFile, startupVbs } = getPaths();
-  const stopped = stopRunningProcess(pidFile);
+  const { pidFile, startupVbs, vbsLauncher, watcherScript } = getPaths();
+  const stopped = stopRunningProcess(pidFile, watcherScript);
   console.log(stopped ? 'Lumos #agy watcher dihentikan.' : 'Watcher sedang tidak berjalan.');
 
-  const disabled = disableAutoStart(startupVbs);
+  const disabled = disableAutoStart(startupVbs, vbsLauncher);
   console.log(
     disabled
       ? 'Auto-start Windows dinonaktifkan sampai Papa jalankan: npm run watcher:start'
@@ -145,8 +244,8 @@ function handleStop(): void {
 }
 
 async function handleStatus(): Promise<void> {
-  const { pidFile, startupVbs } = getPaths();
-  const pid = readRunningPid(pidFile);
+  const { pidFile, startupVbs, watcherScript } = getPaths();
+  const pid = readRunningPid(pidFile, watcherScript);
   const autoStartEnabled = fs.existsSync(startupVbs);
 
   console.log(`Watcher Process : ${pid ? `RUNNING (PID ${pid})` : 'STOPPED'}`);

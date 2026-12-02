@@ -41,10 +41,12 @@ jobs:
         if: steps.check_secret.outputs.enabled == 'true'
         run: npm ci
 
-      - name: Build watcher & dispatch due calendar reminders
+      - name: Build watcher (without secrets in environment)
+        if: steps.check_secret.outputs.enabled == 'true'
+        run: npm run build:watcher
+
+      - name: Dispatch due calendar reminders
         if: steps.check_secret.outputs.enabled == 'true'
         env:
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
-        run: |
-          npm run build:watcher
-          node src/watcher/dist/watcher/src/inbox.js check-reminders --source=github-actions
+        run: node src/watcher/dist/watcher/src/inbox.js check-reminders --source=github-actions

@@ -36,14 +36,20 @@ src/watcher/data/
 *.db-journal
 *.db-wal
 
-# Firebase local cache & secrets (NEVER commit service account keys)
+# Firebase & Cloudflare local cache/secrets (NEVER commit service account keys)
 .firebase/
+.wrangler/
+.dev.vars
+.dev.vars.*
 firebase-debug.log
 firestore-debug.log
 *service-account*.json
 firebase-adminsdk-*.json
+*.pem
+*.key
 
-# Local agent instructions & raw prompts
+# Internal planning docs, local agent instructions & raw prompts
+/docs/
 GEMINI.md
 prompt/
 
