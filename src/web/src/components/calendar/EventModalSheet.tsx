@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import type {
   CalendarEventItem,
@@ -34,6 +34,7 @@ import {
 } from '@shared/recurrence';
 
 import { getSwatch, resolveEventSwatch } from '../../lib/calendarColors';
+import { useModalDialog } from '../../lib/useModalDialog';
 import { cn, haptic } from '../../lib/utils';
 import {
   WEEKDAY_ORDER_MON_FIRST,
@@ -438,72 +439,135 @@ export function EventModalSheet({
   const parsedEnd = sourceEvent?.end ? parseEventDateTime(sourceEvent.end) : null;
 
   const [title, setTitle] = useState(sourceEvent?.title ?? draftInitial?.title ?? '');
-  const [allDay, setAllDay] = useState(() => {
-    if (sourceEvent) return sourceEvent.allDay !== false;
-    return draftInitial?.allDay ?? (draftInitial?.startTime ? false : true);
-  });
-  const [startDate, setStartDate] = useState(
-    parsedStart?.date ?? draftInitial?.date ?? formatLocalDate(new Date(), 'Asia/Jakarta'),
-  );
-  const [endDate, setEndDate] = useState(parsedEnd?.date ?? '');
-  const [startTime, setStartTime] = useState(
-    parsedStart?.time ?? draftInitial?.startTime ?? '09:00',
-  );
-  const [endTime, setEndTime] = useState(
-    parsedEnd?.time ??
-      shiftEndTimePreservingDuration('', '', parsedStart?.time ?? draftInitial?.startTime ?? '09:00'),
-  );
-  const [selectedTags, setSelectedTags] = useState<string[]>(() => {
-    if (sourceEvent?.tags && sourceEvent.tags.length > 0) {
-      return sourceEvent.tags;
-    }
-    if (draftInitial?.tags && draftInitial.tags.length > 0) return draftInitial.tags;
-    if (draftInitial?.defaultTagId) return [draftInitial.defaultTagId];
-    if (sourceEvent) return [];
-    return tags[0] ? [tags[0].id] : ['kuliah'];
-  });
-  const [freq, setFreq] = useState<RecurrenceFreq>(
-    sourceEvent?.recurrence?.freq ?? 'none',
-  );
-  const [interval, setIntervalVal] = useState<number>(
-    sourceEvent?.recurrence?.interval ?? 1,
-  );
-  const [byWeekday, setByWeekday] = useState<number[]>(() => {
-    if (sourceEvent?.recurrence?.byWeekday && sourceEvent.recurrence.byWeekday.length > 0) {
-      return sourceEvent.recurrence.byWeekday;
-    }
-    return [
-      getWeekday(
-        parsedStart?.date ?? draftInitial?.date ?? formatLocalDate(new Date(), 'Asia/Jakarta'),
-      ),
-    ];
-  });
-  const [until, setUntil] = useState(sourceEvent?.recurrence?.until ?? '');
-  const [reminderOffsets, setReminderOffsets] = useState<number[]>(() => {
-    if (sourceEvent) {
-      return getEffectiveReminderOffsets(sourceEvent);
-    }
-    const initAllDay = draftInitial?.allDay ?? (draftInitial?.startTime ? false : true);
-    // Smart default: timed new events auto-enable 30m reminder (1-tap Mati if unwanted)
-    return initAllDay ? [] : [30];
-  });
-  const [reminderTime, setReminderTime] = useState(sourceEvent?.reminderTime ?? '07:00');
-  const [location, setLocation] = useState(sourceEvent?.location ?? '');
-  const [description, setDescription] = useState(
-    sourceEvent?.description ?? draftInitial?.description ?? '',
-  );
+  const initialSnapshot = useMemo(() => {
+    const initAllDay = sourceEvent
+      ? sourceEvent.allDay !== false
+      : draftInitial?.allDay ?? (draftInitial?.startTime ? false : true);
+    const initStartDate =
+      parsedStart?.date ?? draftInitial?.date ?? formatLocalDate(new Date(), 'Asia/Jakarta');
+    const initEndDate = parsedEnd?.date ?? '';
+    const initStartTime = parsedStart?.time ?? draftInitial?.startTime ?? '09:00';
+    const initEndTime =
+      parsedEnd?.time ??
+      shiftEndTimePreservingDuration('', '', parsedStart?.time ?? draftInitial?.startTime ?? '09:00');
+    const initTags =
+      sourceEvent?.tags && sourceEvent.tags.length > 0
+        ? sourceEvent.tags
+        : draftInitial?.tags && draftInitial.tags.length > 0
+          ? draftInitial.tags
+          : draftInitial?.defaultTagId
+            ? [draftInitial.defaultTagId]
+            : sourceEvent
+              ? []
+              : tags[0]
+                ? [tags[0].id]
+                : ['kuliah'];
+    const initFreq: RecurrenceFreq = sourceEvent?.recurrence?.freq ?? 'none';
+    const initInterval = sourceEvent?.recurrence?.interval ?? 1;
+    const initByWeekday =
+      sourceEvent?.recurrence?.byWeekday && sourceEvent.recurrence.byWeekday.length > 0
+        ? sourceEvent.recurrence.byWeekday
+        : [getWeekday(initStartDate)];
+    const initUntil = sourceEvent?.recurrence?.until ?? '';
+    const initReminders = sourceEvent
+      ? getEffectiveReminderOffsets(sourceEvent)
+      : initAllDay
+        ? []
+        : [30];
+    const initReminderTime = sourceEvent?.reminderTime ?? '07:00';
+    const initLocation = sourceEvent?.location ?? '';
+    const initDescription = sourceEvent?.description ?? draftInitial?.description ?? '';
+
+    return {
+      title: sourceEvent?.title ?? draftInitial?.title ?? '',
+      allDay: initAllDay,
+      startDate: initStartDate,
+      endDate: initEndDate,
+      startTime: initStartTime,
+      endTime: initEndTime,
+      selectedTags: initTags,
+      freq: initFreq,
+      interval: initInterval,
+      byWeekday: initByWeekday,
+      until: initUntil,
+      reminderOffsets: initReminders,
+      reminderTime: initReminderTime,
+      location: initLocation,
+      description: initDescription,
+    };
+    // Snapshot captured once on mount (parent keys EventModalSheet per session)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const [allDay, setAllDay] = useState(initialSnapshot.allDay);
+  const [startDate, setStartDate] = useState(initialSnapshot.startDate);
+  const [endDate, setEndDate] = useState(initialSnapshot.endDate);
+  const [startTime, setStartTime] = useState(initialSnapshot.startTime);
+  const [endTime, setEndTime] = useState(initialSnapshot.endTime);
+  const [selectedTags, setSelectedTags] = useState<string[]>(initialSnapshot.selectedTags);
+  const [freq, setFreq] = useState<RecurrenceFreq>(initialSnapshot.freq);
+  const [interval, setIntervalVal] = useState<number>(initialSnapshot.interval);
+  const [byWeekday, setByWeekday] = useState<number[]>(initialSnapshot.byWeekday);
+  const [until, setUntil] = useState(initialSnapshot.until);
+  const [reminderOffsets, setReminderOffsets] = useState<number[]>(initialSnapshot.reminderOffsets);
+  const [reminderTime, setReminderTime] = useState(initialSnapshot.reminderTime);
+  const [location, setLocation] = useState(initialSnapshot.location);
+  const [description, setDescription] = useState(initialSnapshot.description);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  // Close on Escape
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  const isDirty = useMemo(() => {
+    if (mode === 'view') return false;
+    const sameList = (a: (string | number)[], b: (string | number)[]) =>
+      a.length === b.length && a.every((v, idx) => v === b[idx]);
+    return (
+      title !== initialSnapshot.title ||
+      allDay !== initialSnapshot.allDay ||
+      startDate !== initialSnapshot.startDate ||
+      endDate !== initialSnapshot.endDate ||
+      startTime !== initialSnapshot.startTime ||
+      endTime !== initialSnapshot.endTime ||
+      !sameList(selectedTags, initialSnapshot.selectedTags) ||
+      freq !== initialSnapshot.freq ||
+      interval !== initialSnapshot.interval ||
+      !sameList(byWeekday, initialSnapshot.byWeekday) ||
+      until !== initialSnapshot.until ||
+      !sameList(reminderOffsets, initialSnapshot.reminderOffsets) ||
+      reminderTime !== initialSnapshot.reminderTime ||
+      location !== initialSnapshot.location ||
+      description !== initialSnapshot.description
+    );
+  }, [
+    mode,
+    title,
+    allDay,
+    startDate,
+    endDate,
+    startTime,
+    endTime,
+    selectedTags,
+    freq,
+    interval,
+    byWeekday,
+    until,
+    reminderOffsets,
+    reminderTime,
+    location,
+    description,
+    initialSnapshot,
+  ]);
+
+  const handleBackdropClose = () => {
+    if (saving) return;
+    if ((mode === 'create' || mode === 'edit') && isDirty) {
+      setErrorMsg('Ada perubahan belum disimpan — klik Simpan atau Batal.');
+      return;
+    }
+    onClose();
+  };
+
+  useModalDialog({ open: true, onClose: handleBackdropClose, disabled: saving });
 
   const toggleTag = (tagId: string) => {
     haptic(6);
@@ -651,12 +715,12 @@ export function EventModalSheet({
       <div
         role="dialog"
         aria-modal="true"
-        onClick={onClose}
-        className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-sm animate-fade-in sm:items-center sm:p-4"
+        onClick={handleBackdropClose}
+        className="fixed inset-0 z-50 flex items-end justify-center overscroll-contain bg-black/65 backdrop-blur-sm animate-fade-in sm:items-center sm:p-4"
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="animate-sheet-up max-h-[88dvh] w-full overflow-y-auto rounded-t-3xl border border-lumos-line bg-lumos-surface p-5 pb-safe shadow-panel-raised sm:max-w-md sm:rounded-2xl sm:pb-5"
+          className="animate-sheet-up max-h-[88dvh] w-full overflow-y-auto overscroll-contain rounded-t-3xl border border-lumos-line bg-lumos-surface p-5 pb-safe shadow-panel-raised sm:max-w-md sm:rounded-2xl sm:pb-5"
         >
           <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-lumos-line-strong sm:hidden" />
 
@@ -840,8 +904,8 @@ export function EventModalSheet({
     <div
       role="dialog"
       aria-modal="true"
-      onClick={onClose}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-sm animate-fade-in sm:items-center sm:p-4"
+      onClick={handleBackdropClose}
+      className="fixed inset-0 z-50 flex items-end justify-center overscroll-contain bg-black/65 backdrop-blur-sm animate-fade-in sm:items-center sm:p-4"
     >
       <form
         onSubmit={(e) => void handleSubmit(e)}
@@ -867,7 +931,7 @@ export function EventModalSheet({
         </div>
 
         {/* Scrollable Form Body */}
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 text-xs">
+        <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 text-xs">
           {errorMsg && (
             <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
               {errorMsg}
@@ -884,7 +948,7 @@ export function EventModalSheet({
               placeholder="Misal: Kuliah Pemrograman C++, Libur Nasional..."
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="mt-1.5 min-h-11 w-full rounded-xl border border-lumos-line bg-lumos-elevated/70 px-3.5 text-sm text-zinc-100 placeholder-zinc-500 focus:border-lumos-accent focus:outline-none"
+              className="mt-1.5 min-h-11 w-full rounded-xl border border-lumos-line bg-lumos-elevated/70 px-3.5 text-base text-zinc-100 placeholder-zinc-500 focus:border-lumos-accent focus:outline-none sm:text-sm"
             />
           </div>
 
@@ -932,7 +996,7 @@ export function EventModalSheet({
                     required
                     value={startDate}
                     onChange={(e) => setStartDate(e.target.value)}
-                    className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
+                    className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-base text-zinc-100 focus:border-lumos-accent focus:outline-none sm:text-xs"
                   />
                 </div>
                 <div>
@@ -944,7 +1008,7 @@ export function EventModalSheet({
                     min={startDate}
                     value={endDate}
                     onChange={(e) => setEndDate(e.target.value)}
-                    className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
+                    className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-base text-zinc-100 focus:border-lumos-accent focus:outline-none sm:text-xs"
                   />
                 </div>
               </div>
@@ -957,7 +1021,7 @@ export function EventModalSheet({
                     required
                     value={startDate}
                     onChange={(e) => setStartDate(e.target.value)}
-                    className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
+                    className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-base text-zinc-100 focus:border-lumos-accent focus:outline-none sm:text-xs"
                   />
                 </div>
                 <div>
@@ -975,7 +1039,7 @@ export function EventModalSheet({
                       }
                       setStartTime(nextStart);
                     }}
-                    className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
+                    className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-base text-zinc-100 focus:border-lumos-accent focus:outline-none sm:text-xs"
                   />
                 </div>
                 <div>
@@ -984,7 +1048,7 @@ export function EventModalSheet({
                     type="time"
                     value={endTime}
                     onChange={(e) => setEndTime(e.target.value)}
-                    className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
+                    className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-base text-zinc-100 focus:border-lumos-accent focus:outline-none sm:text-xs"
                   />
                 </div>
               </div>
@@ -1110,7 +1174,7 @@ export function EventModalSheet({
                     max={12}
                     value={interval}
                     onChange={(e) => setIntervalVal(Math.max(1, Number(e.target.value) || 1))}
-                    className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
+                    className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-base text-zinc-100 focus:border-lumos-accent focus:outline-none sm:text-xs"
                   />
                 </div>
                 <div>
@@ -1122,7 +1186,7 @@ export function EventModalSheet({
                     min={startDate}
                     value={until}
                     onChange={(e) => setUntil(e.target.value)}
-                    className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
+                    className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-base text-zinc-100 focus:border-lumos-accent focus:outline-none sm:text-xs"
                   />
                 </div>
               </div>
@@ -1193,7 +1257,7 @@ export function EventModalSheet({
                   type="time"
                   value={reminderTime}
                   onChange={(e) => setReminderTime(e.target.value)}
-                  className="min-h-9 w-36 rounded-xl border border-lumos-line bg-lumos-surface px-3 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
+                  className="min-h-9 w-36 rounded-xl border border-lumos-line bg-lumos-surface px-3 text-base text-zinc-100 focus:border-lumos-accent focus:outline-none sm:text-xs"
                 />
               </div>
             )}
@@ -1210,7 +1274,7 @@ export function EventModalSheet({
                 placeholder="Misal: Ruang B204, Zoom, Lab Komputer..."
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
-                className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-elevated/70 px-3 text-xs text-zinc-100 placeholder-zinc-500 focus:border-lumos-accent focus:outline-none"
+                className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-elevated/70 px-3 text-base text-zinc-100 placeholder-zinc-500 focus:border-lumos-accent focus:outline-none sm:text-xs"
               />
             </div>
 
@@ -1223,7 +1287,7 @@ export function EventModalSheet({
                 placeholder="Detail materi, link rapat, atau pengingat tambahan..."
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-lumos-line bg-lumos-elevated/70 px-3 py-2.5 text-xs text-zinc-100 placeholder-zinc-500 focus:border-lumos-accent focus:outline-none"
+                className="mt-1 w-full rounded-xl border border-lumos-line bg-lumos-elevated/70 px-3 py-2.5 text-base text-zinc-100 placeholder-zinc-500 focus:border-lumos-accent focus:outline-none sm:text-xs"
               />
             </div>
           </div>

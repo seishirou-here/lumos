@@ -61,3 +61,50 @@ export function toggleMemoChecklistLine(content: string, lineIndex: number): str
   lines[lineIndex] = `${match[1]}[${nextMark}]${spacer}${match[4]}`;
   return lines.join(newline);
 }
+
+const CHECKLIST_PREFIX_RE = /^(\s*)([-*])\s*\[([ xX])\]\s*(.*)$/;
+
+/**
+ * Handle `Enter` inside a textarea when the cursor is on a `- [ ]` / `- [x]` checklist line.
+ * - If the current checklist item has text, inserts a newline with a fresh `- [ ] ` prefix.
+ * - If the current checklist item is empty (`- [ ] `), exits checklist mode by removing the prefix.
+ * Returns `null` if the cursor is not on a checklist line (caller should keep default Enter behavior).
+ */
+export function continueChecklistOnEnter(
+  value: string,
+  selectionStart: number,
+  selectionEnd: number,
+  maxLength?: number,
+): { nextValue: string; nextCursor: number } | null {
+  if (selectionStart !== selectionEnd) return null;
+
+  const lineStart = value.lastIndexOf('\n', Math.max(0, selectionStart - 1)) + 1;
+  const nextNewline = value.indexOf('\n', selectionStart);
+  const lineEnd = nextNewline === -1 ? value.length : nextNewline;
+
+  const beforeCursorInLine = value.slice(lineStart, selectionStart);
+  const afterCursorInLine = value.slice(selectionStart, lineEnd);
+  const match = CHECKLIST_PREFIX_RE.exec(beforeCursorInLine);
+  if (!match) return null;
+
+  const indent = match[1];
+  const bullet = match[2];
+  const itemTextBefore = match[4];
+
+  // Empty checklist item -> remove `- [ ] ` prefix to exit checklist mode cleanly
+  if (itemTextBefore.trim() === '' && afterCursorInLine.trim() === '') {
+    const nextValue = `${value.slice(0, lineStart)}${indent}${value.slice(lineEnd)}`;
+    const nextCursor = lineStart + indent.length;
+    return { nextValue, nextCursor };
+  }
+
+  const insertion = `\n${indent}${bullet} [ ] `;
+  const nextValue = `${value.slice(0, selectionStart)}${insertion}${value.slice(selectionEnd)}`;
+  if (maxLength !== undefined && nextValue.length > maxLength) {
+    return null;
+  }
+  return {
+    nextValue,
+    nextCursor: selectionStart + insertion.length,
+  };
+}

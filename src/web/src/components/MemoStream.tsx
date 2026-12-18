@@ -15,14 +15,38 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { addDays, formatDateDDMMYYYY, formatLocalDate } from '@shared/recurrence';
 import type { MemoItem } from '@shared/types';
 
+import { useCurrentDate } from '../lib/useCurrentDate';
 import { cn, haptic } from '../lib/utils';
 import { MemoCard } from './MemoCard';
+
+export type StreamTab = 'active' | 'completed' | 'all' | 'archived' | 'trash';
+export type DateFilterPreset = 'all' | 'today' | '7d' | 'month' | 'custom';
+
+export interface MemoStreamFilterState {
+  tab: StreamTab;
+  searchQuery: string;
+  datePreset: DateFilterPreset;
+  dateFrom: string;
+  dateTo: string;
+  tagsExpanded: boolean;
+}
+
+export const DEFAULT_MEMO_FILTER_STATE: MemoStreamFilterState = {
+  tab: 'active',
+  searchQuery: '',
+  datePreset: 'all',
+  dateFrom: '',
+  dateTo: '',
+  tagsExpanded: false,
+};
 
 interface MemoStreamProps {
   memos: MemoItem[];
   isLoading?: boolean;
   selectedTag?: string;
   onSelectTag?: (tag: string | undefined) => void;
+  filterState?: MemoStreamFilterState;
+  onFilterStateChange?: (next: MemoStreamFilterState) => void;
   onEdit?: (id: string, nextContent: string, memo: MemoItem) => Promise<void> | void;
   onTogglePin?: (id: string, pinned: boolean) => void;
   onToggleComplete?: (id: string, completed: boolean) => void;
@@ -33,9 +57,6 @@ interface MemoStreamProps {
   onEmptyTrash?: (trashIds: string[]) => Promise<void> | void;
   onPromoteToCalendar?: (memo: MemoItem) => void;
 }
-
-type StreamTab = 'active' | 'completed' | 'all' | 'archived' | 'trash';
-type DateFilterPreset = 'all' | 'today' | '7d' | 'month' | 'custom';
 
 function StreamSkeleton() {
   return (
@@ -113,6 +134,8 @@ export function MemoStream({
   isLoading = false,
   selectedTag,
   onSelectTag,
+  filterState,
+  onFilterStateChange,
   onEdit,
   onTogglePin,
   onToggleComplete,
@@ -123,19 +146,22 @@ export function MemoStream({
   onEmptyTrash,
   onPromoteToCalendar,
 }: MemoStreamProps) {
-  const [tab, setTab] = useState<StreamTab>('active');
-  const [tagsExpanded, setTagsExpanded] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [localFilter, setLocalFilter] = useState<MemoStreamFilterState>(DEFAULT_MEMO_FILTER_STATE);
+  const currentFilter = filterState ?? localFilter;
+  const updateFilter = (patch: Partial<MemoStreamFilterState>) => {
+    const next = { ...currentFilter, ...patch };
+    if (onFilterStateChange) onFilterStateChange(next);
+    else setLocalFilter(next);
+  };
+
+  const { tab, tagsExpanded, searchQuery, datePreset, dateFrom, dateTo } = currentFilter;
   const [dateFilterOpen, setDateFilterOpen] = useState(false);
-  const [datePreset, setDatePreset] = useState<DateFilterPreset>('all');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
   const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
   const emptyTrashTimerRef = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearTimeout(emptyTrashTimerRef.current), []);
 
-  const todayWib = useMemo(() => formatLocalDate(new Date(), 'Asia/Jakarta'), []);
+  const { todayWib } = useCurrentDate();
 
   const hasDateFilter =
     datePreset === 'today' ||
@@ -158,9 +184,7 @@ export function MemoStream({
   }, [datePreset, dateFrom, dateTo]);
 
   const resetDateFilter = () => {
-    setDatePreset('all');
-    setDateFrom('');
-    setDateTo('');
+    updateFilter({ datePreset: 'all', dateFrom: '', dateTo: '' });
   };
 
   // Compute tag tracker metrics directly from current non-deleted, non-archived memos
@@ -293,7 +317,7 @@ export function MemoStream({
 
   const handleTabChange = (newTab: StreamTab) => {
     haptic(8);
-    setTab(newTab);
+    updateFilter({ tab: newTab });
   };
 
   const handleTagClick = (tag: string) => {
@@ -316,7 +340,7 @@ export function MemoStream({
               aria-expanded={tagsExpanded}
               onClick={() => {
                 haptic(6);
-                setTagsExpanded((v) => !v);
+                updateFilter({ tagsExpanded: !tagsExpanded });
               }}
               className="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-xl px-2 text-left text-[11px] font-semibold text-zinc-300 transition-colors hover:bg-lumos-elevated/60"
             >
@@ -403,15 +427,15 @@ export function MemoStream({
               <input
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => updateFilter({ searchQuery: e.target.value })}
                 placeholder="Cari memo, #tag, atau tgl DD/MM/YYYY…"
                 aria-label="Cari memo atau tanggal"
-                className="min-h-10 w-full rounded-xl border border-lumos-line/80 bg-lumos-surface/75 pl-9 pr-8 text-xs text-zinc-100 placeholder-zinc-500 caret-lumos-accent transition-colors focus:border-lumos-accent/55 focus:outline-none"
+                className="min-h-10 w-full rounded-xl border border-lumos-line/80 bg-lumos-surface/75 pl-9 pr-8 text-base text-zinc-100 placeholder-zinc-500 caret-lumos-accent transition-colors focus:border-lumos-accent/55 focus:outline-none sm:text-xs"
               />
               {searchQuery && (
                 <button
                   type="button"
-                  onClick={() => setSearchQuery('')}
+                  onClick={() => updateFilter({ searchQuery: '' })}
                   aria-label="Bersihkan pencarian"
                   className="absolute right-2 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-md text-zinc-400 hover:bg-lumos-elevated hover:text-zinc-100"
                 >
@@ -460,9 +484,10 @@ export function MemoStream({
                       type="button"
                       onClick={() => {
                         haptic(6);
-                        setDatePreset(item.id);
                         if (item.id === 'custom' && !dateFrom) {
-                          setDateFrom(todayWib);
+                          updateFilter({ datePreset: item.id, dateFrom: todayWib });
+                        } else {
+                          updateFilter({ datePreset: item.id });
                         }
                       }}
                       className={cn(
@@ -498,8 +523,8 @@ export function MemoStream({
                     <input
                       type="date"
                       value={dateFrom}
-                      onChange={(e) => setDateFrom(e.target.value)}
-                      className="mt-1 min-h-9 w-full rounded-xl border border-lumos-line bg-lumos-elevated px-2.5 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
+                      onChange={(e) => updateFilter({ dateFrom: e.target.value })}
+                      className="mt-1 min-h-9 w-full rounded-xl border border-lumos-line bg-lumos-elevated px-2.5 text-base text-zinc-100 focus:border-lumos-accent focus:outline-none sm:text-xs"
                     />
                   </div>
                   <div>
@@ -508,8 +533,8 @@ export function MemoStream({
                       type="date"
                       min={dateFrom || undefined}
                       value={dateTo}
-                      onChange={(e) => setDateTo(e.target.value)}
-                      className="mt-1 min-h-9 w-full rounded-xl border border-lumos-line bg-lumos-elevated px-2.5 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
+                      onChange={(e) => updateFilter({ dateTo: e.target.value })}
+                      className="mt-1 min-h-9 w-full rounded-xl border border-lumos-line bg-lumos-elevated px-2.5 text-base text-zinc-100 focus:border-lumos-accent focus:outline-none sm:text-xs"
                     />
                   </div>
                 </div>

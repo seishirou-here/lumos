@@ -3,11 +3,14 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
   type MouseEvent,
 } from 'react';
+
+import { continueChecklistOnEnter } from '@shared/memoChecklist';
 
 import { cn, haptic } from '../lib/utils';
 import { isDockedViewport, useVirtualKeyboard } from '../lib/viewport';
@@ -19,6 +22,7 @@ const KEYBOARD_TEXTAREA_HEIGHT = 120;
 
 interface ComposerProps {
   onSubmit: (content: string) => void | Promise<void>;
+  availableTags?: string[];
 }
 
 /** Keep focus (and the virtual keyboard) on the textarea when tapping toolbar buttons. */
@@ -26,10 +30,12 @@ const keepTextareaFocus = (event: MouseEvent<HTMLButtonElement>) => {
   event.preventDefault();
 };
 
-export function Composer({ onSubmit }: ComposerProps) {
+export function Composer({ onSubmit, availableTags = [] }: ComposerProps) {
   const [value, setValue] = useState('');
+  const [cursorPos, setCursorPos] = useState(0);
   const [isFocused, setIsFocused] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [tagTrayForced, setTagTrayForced] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const keyboardOpen = useVirtualKeyboard(sectionRef);
@@ -71,16 +77,36 @@ export function Composer({ onSubmit }: ComposerProps) {
   }, []);
 
   useEffect(() => {
-    // Desktop: focus straight away. Touch: wait for the viewport to settle and
-    // never let the browser scroll the page to reveal the field.
-    const coarse = window.matchMedia('(pointer: coarse)').matches;
-    const focusTimer = window.setTimeout(
-      () => textareaRef.current?.focus({ preventScroll: true }),
-      coarse ? 260 : 0,
-    );
-
-    return () => window.clearTimeout(focusTimer);
+    // Only auto-focus on fine-pointer desktop devices; avoid popping virtual keyboard on touchscreens.
+    if (window.matchMedia('(pointer: coarse)').matches) return;
+    textareaRef.current?.focus({ preventScroll: true });
   }, []);
+
+  const syncCursor = () => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    setCursorPos(textarea.selectionStart ?? value.length);
+  };
+
+  // Detect active `#tag` fragment right before the cursor for 1-tap quick suggestions.
+  const activeHashFragment = useMemo(() => {
+    const before = value.slice(0, cursorPos);
+    const match = /(?:^|\s)#([\p{L}\p{N}_-]*)$/u.exec(before);
+    return match ? match[1].toLowerCase() : null;
+  }, [value, cursorPos]);
+
+  const tagSuggestions = useMemo(() => {
+    if (activeHashFragment === null && !tagTrayForced) return [];
+    const pool = Array.from(
+      new Set(['agy', ...availableTags.map((t) => t.trim().toLowerCase()).filter(Boolean)]),
+    );
+    const prefix = activeHashFragment ?? '';
+    return pool
+      .filter((tag) => (prefix ? tag.startsWith(prefix) && tag !== prefix : true))
+      .slice(0, 8);
+  }, [activeHashFragment, tagTrayForced, availableTags]);
+
+  const showTagSuggestions = isFocused && tagSuggestions.length > 0 && (activeHashFragment !== null || tagTrayForced);
 
   const submit = useCallback(async () => {
     const content = value.trim();
@@ -91,6 +117,8 @@ export function Composer({ onSubmit }: ComposerProps) {
 
     setIsSubmitting(true);
     setValue('');
+    setCursorPos(0);
+    setTagTrayForced(false);
     haptic();
 
     try {
@@ -117,7 +145,59 @@ export function Composer({ onSubmit }: ComposerProps) {
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
       event.preventDefault();
       void submit();
+      return;
     }
+
+    if (event.key === 'Enter' && !event.shiftKey) {
+      const textarea = textareaRef.current;
+      const start = textarea?.selectionStart ?? value.length;
+      const end = textarea?.selectionEnd ?? start;
+      const result = continueChecklistOnEnter(value, start, end, MAX_LENGTH);
+      if (result) {
+        event.preventDefault();
+        setValue(result.nextValue);
+        setCursorPos(result.nextCursor);
+        window.requestAnimationFrame(() => {
+          textarea?.setSelectionRange(result.nextCursor, result.nextCursor);
+        });
+      }
+    }
+  };
+
+  const applySuggestedTag = (tag: string) => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    haptic(6);
+
+    const start = textarea.selectionStart ?? value.length;
+    const end = textarea.selectionEnd ?? start;
+    const before = value.slice(0, start);
+    const after = value.slice(end);
+    const match = /(?:^|\s)(#[\p{L}\p{N}_-]*)$/u.exec(before);
+
+    let nextValue: string;
+    let nextCursor: number;
+    if (match) {
+      const hashStart = before.length - match[1].length;
+      const replacement = `#${tag} `;
+      nextValue = `${value.slice(0, hashStart)}${replacement}${after}`;
+      nextCursor = hashStart + replacement.length;
+    } else {
+      const needsSpace = before.length > 0 && !/\s$/.test(before);
+      const replacement = `${needsSpace ? ' ' : ''}#${tag} `;
+      nextValue = `${before}${replacement}${after}`;
+      nextCursor = before.length + replacement.length;
+    }
+
+    if (nextValue.length > MAX_LENGTH) return;
+    setValue(nextValue);
+    setCursorPos(nextCursor);
+    setTagTrayForced(false);
+
+    window.requestAnimationFrame(() => {
+      textarea.focus({ preventScroll: true });
+      textarea.setSelectionRange(nextCursor, nextCursor);
+    });
   };
 
   const insertTagToken = () => {
@@ -135,6 +215,8 @@ export function Composer({ onSubmit }: ComposerProps) {
     if (nextValue.length > MAX_LENGTH) return;
 
     setValue(nextValue);
+    setCursorPos(start + prefix.length);
+    setTagTrayForced(true);
 
     window.requestAnimationFrame(() => {
       textarea.focus({ preventScroll: true });
@@ -159,6 +241,8 @@ export function Composer({ onSubmit }: ComposerProps) {
     if (nextValue.length > MAX_LENGTH) return;
 
     setValue(nextValue);
+    setCursorPos(start + prefix.length);
+    setTagTrayForced(false);
 
     window.requestAnimationFrame(() => {
       textarea.focus({ preventScroll: true });
@@ -198,10 +282,22 @@ export function Composer({ onSubmit }: ComposerProps) {
             id="memo-composer"
             ref={textareaRef}
             value={value}
-            onChange={(event) => setValue(event.target.value)}
+            onChange={(event) => {
+              setValue(event.target.value);
+              setCursorPos(event.target.selectionStart ?? event.target.value.length);
+              if (!event.target.value.slice(0, event.target.selectionStart ?? 0).includes('#')) {
+                setTagTrayForced(false);
+              }
+            }}
+            onClick={syncCursor}
+            onKeyUp={syncCursor}
+            onSelect={syncCursor}
             onKeyDown={handleKeyDown}
             onFocus={() => setIsFocused(true)}
-            onBlur={() => setIsFocused(false)}
+            onBlur={() => {
+              setIsFocused(false);
+              setTagTrayForced(false);
+            }}
             rows={2}
             maxLength={MAX_LENGTH}
             autoComplete="off"
@@ -212,6 +308,33 @@ export function Composer({ onSubmit }: ComposerProps) {
             // 16px minimum on touch screens stops iOS from zooming on focus.
             className="block min-h-[60px] w-full resize-none overscroll-contain bg-transparent px-4 pb-2 pt-3.5 text-base leading-relaxed text-zinc-100 caret-lumos-accent placeholder:text-zinc-500 focus:outline-none sm:min-h-[92px] sm:pt-4 sm:text-[15px]"
           />
+
+          {showTagSuggestions && (
+            <div
+              role="listbox"
+              aria-label="Saran tag cepat"
+              className="scrollbar-none flex items-center gap-1.5 overflow-x-auto border-t border-lumos-line/50 bg-lumos-elevated/40 px-3 py-1.5"
+            >
+              {tagSuggestions.map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  role="option"
+                  aria-selected={false}
+                  onMouseDown={keepTextareaFocus}
+                  onClick={() => applySuggestedTag(tag)}
+                  className={cn(
+                    'min-h-7 shrink-0 rounded-full border px-2.5 text-[11px] font-medium transition-colors active:scale-95',
+                    tag === 'agy'
+                      ? 'border-violet-500/35 bg-violet-500/15 text-violet-300 hover:bg-violet-500/25'
+                      : 'border-lumos-line bg-lumos-surface/90 text-zinc-300 hover:border-lumos-accent/40 hover:text-lumos-accent',
+                  )}
+                >
+                  #{tag}
+                </button>
+              ))}
+            </div>
+          )}
 
           <div className="flex items-center justify-between gap-2 border-t border-lumos-line/60 px-2 py-1.5 sm:px-2.5 sm:py-2">
             <div className="flex min-w-0 items-center gap-1">

@@ -15,7 +15,7 @@ import {
   Table2,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import {
   filterEventsForExport,
@@ -33,11 +33,13 @@ import {
   type ExportRangeId,
   type MarkdownStyle,
 } from '@shared/exportSchedule';
-import { expandAllEvents, formatLocalDate } from '@shared/recurrence';
+import { expandAllEvents } from '@shared/recurrence';
 import type { CalendarEventItem, CalendarTagItem } from '@shared/types';
 
 import { getSwatch } from '../../lib/calendarColors';
 import { showToast } from '../../lib/toast';
+import { useCurrentDate } from '../../lib/useCurrentDate';
+import { useModalDialog } from '../../lib/useModalDialog';
 import { cn, copyText, haptic } from '../../lib/utils';
 
 interface ExportScheduleSheetProps {
@@ -133,7 +135,7 @@ export function ExportScheduleSheet({
   tagsHydrated = true,
   onClose,
 }: ExportScheduleSheetProps) {
-  const todayWib = useMemo(() => formatLocalDate(new Date(), 'Asia/Jakarta'), []);
+  const { todayWib } = useCurrentDate();
   const nonPrivateTagIds = useMemo(
     () => tags.filter((t) => !isTagPrivate(t)).map((t) => t.id),
     [tags],
@@ -152,13 +154,7 @@ export function ExportScheduleSheet({
   const [mdStyle, setMdStyle] = useState<MarkdownStyle>('checklist');
   const [copiedState, setCopiedState] = useState<'idle' | 'copied'>('idle');
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  useModalDialog({ open: true, onClose });
 
   const applyPreset = (nextPreset: ExportPresetId) => {
     haptic(6);
@@ -354,7 +350,7 @@ export function ExportScheduleSheet({
       aria-modal="true"
       aria-label="Export Jadwal Kalender"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-sm animate-fade-in sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center overscroll-contain bg-black/65 backdrop-blur-sm animate-fade-in sm:items-center sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -384,7 +380,7 @@ export function ExportScheduleSheet({
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 text-xs">
+        <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 text-xs">
           {/* 1. 4 Dynamic Presets */}
           <div className="space-y-2">
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-400">

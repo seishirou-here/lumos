@@ -1,5 +1,5 @@
 import { Calendar as CalendarIcon, MessageSquareText, Sun } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { buildScheduleDraftFromMemo } from '@shared/memoDateParser';
 import { formatLocalDate } from '@shared/recurrence';
@@ -12,11 +12,19 @@ import type {
 } from '@shared/types';
 
 import { AuthGate } from './components/AuthGate';
-import { CalendarView } from './components/CalendarView';
+import {
+  CalendarView,
+  createInitialCalendarViewState,
+  type CalendarViewState,
+} from './components/CalendarView';
 import type { EventDraftInitial } from './components/calendar/EventModalSheet';
 import { Composer } from './components/Composer';
 import { Header, type ConnectionStatus } from './components/Header';
-import { MemoStream } from './components/MemoStream';
+import {
+  DEFAULT_MEMO_FILTER_STATE,
+  MemoStream,
+  type MemoStreamFilterState,
+} from './components/MemoStream';
 import { ToastViewport } from './components/ToastViewport';
 import { TodayView } from './components/TodayView';
 import { DEFAULT_CALENDAR_TAGS } from './lib/calendarColors';
@@ -82,6 +90,12 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const [calendarSyncError, setCalendarSyncError] = useState<string | null>(null);
 
   const [selectedTag, setSelectedTag] = useState<string | undefined>(undefined);
+  const [memoFilterState, setMemoFilterState] = useState<MemoStreamFilterState>(
+    DEFAULT_MEMO_FILTER_STATE,
+  );
+  const [calendarViewState, setCalendarViewState] = useState<CalendarViewState>(() =>
+    createInitialCalendarViewState(formatLocalDate(new Date(), 'Asia/Jakarta')),
+  );
   const [isHydrating, setIsHydrating] = useState(true);
   const [hasPendingWrites, setHasPendingWrites] = useState(false);
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
@@ -212,13 +226,7 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
   }, []);
 
   const handleEditMemo = useCallback(async (id: string, nextContent: string, memo: MemoItem) => {
-    try {
-      await updateFirestoreMemoContent(id, nextContent, memo);
-    } catch (error) {
-      console.error('Lumos: failed to update memo content.', error);
-      showToast({ message: 'Gagal memperbarui memo.', tone: 'error' });
-      throw error;
-    }
+    await updateFirestoreMemoContent(id, nextContent, memo);
   }, []);
 
   const handleTogglePin = useCallback(async (id: string, pinned: boolean) => {
@@ -351,6 +359,25 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
     setActiveTab('calendar');
   }, []);
 
+  const switchTab = useCallback((nextTab: WorkspaceTab) => {
+    setActiveTab(nextTab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const availableComposerTags = useMemo(() => {
+    const tagSet = new Set<string>(['agy']);
+    for (const memo of memos) {
+      if (memo.deletedAt) continue;
+      for (const tag of memo.tags ?? []) {
+        if (tag) tagSet.add(tag.toLowerCase());
+      }
+    }
+    for (const calTag of calendarTags) {
+      if (calTag.id) tagSet.add(calTag.id.toLowerCase());
+    }
+    return Array.from(tagSet).sort((a, b) => (a === 'agy' ? -1 : b === 'agy' ? 1 : a.localeCompare(b)));
+  }, [memos, calendarTags]);
+
   const pendingCount = memos.reduce(
     (count, memo) => (memo.status === 'synced' ? count : count + 1),
     0,
@@ -392,8 +419,8 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
           agyPendingCount={agyPendingCount}
           isSyncing={isOnline && hasPendingWrites}
           onSelectAgyTag={() => {
-            setActiveTab('stream');
             setSelectedTag((prev) => (prev === 'agy' ? undefined : 'agy'));
+            switchTab('stream');
           }}
           onSignOut={() => void onSignOut()}
         />
@@ -426,7 +453,7 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
                 aria-selected={isActive}
                 onClick={() => {
                   haptic(8);
-                  setActiveTab(id);
+                  switchTab(id);
                 }}
                 className={cn(
                   'flex min-h-11 items-center justify-center gap-1.5 rounded-xl border text-[13px] font-medium transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] sm:text-sm',
@@ -461,18 +488,23 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
               onOpenCalendarEvent={handleOpenCalendarEvent}
               onGoToMemos={(tag) => {
                 setSelectedTag(tag);
-                setActiveTab('stream');
+                switchTab('stream');
               }}
-              onGoToCalendar={() => setActiveTab('calendar')}
+              onGoToCalendar={() => switchTab('calendar')}
             />
           ) : activeTab === 'stream' ? (
             <>
-              <Composer onSubmit={(content) => handleDump(content)} />
+              <Composer
+                onSubmit={(content) => handleDump(content)}
+                availableTags={availableComposerTags}
+              />
               <MemoStream
                 memos={memos}
                 isLoading={isHydrating}
                 selectedTag={selectedTag}
                 onSelectTag={setSelectedTag}
+                filterState={memoFilterState}
+                onFilterStateChange={setMemoFilterState}
                 onEdit={handleEditMemo}
                 onTogglePin={handleTogglePin}
                 onToggleComplete={handleToggleComplete}
@@ -490,6 +522,8 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
               sharedTags={calendarTags}
               sharedTagsHydrated={calendarTagsHydrated}
               sharedSyncError={calendarSyncError}
+              viewState={calendarViewState}
+              onViewStateChange={setCalendarViewState}
               deepLinkEventId={deepLinkEventId}
               deepLinkDate={deepLinkDate}
               onConsumeDeepLink={handleConsumeDeepLink}
@@ -499,7 +533,12 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
           )}
         </main>
 
-        <footer className="pb-dock pt-2 text-center text-[10px] tracking-wide text-zinc-500">
+        <footer
+          className={cn(
+            'pt-2 text-center text-[10px] tracking-wide text-zinc-500',
+            activeTab === 'stream' ? 'pb-dock' : 'pb-safe',
+          )}
+        >
           Cloud Firestore · Offline-first · #agy inbox · 30 hari sampah
         </footer>
       </div>

@@ -13,18 +13,19 @@ import {
   Sparkles,
   Sun,
 } from 'lucide-react';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 
+import { getSubChecklistStats } from '@shared/memoChecklist';
 import {
   addDays,
   expandAllEvents,
   formatDateDDMMYYYY,
-  formatLocalDate,
   getEffectiveReminderOffsets,
 } from '@shared/recurrence';
 import type { CalendarEventItem, CalendarOccurrence, CalendarTagItem, MemoItem } from '@shared/types';
 
 import { getSwatch, resolveEventSwatch } from '../lib/calendarColors';
+import { useCurrentDate } from '../lib/useCurrentDate';
 import { cn, haptic } from '../lib/utils';
 import { formatFullDateId, formatOccurrenceTime } from './calendar/calendarDates';
 import { MemoCard } from './MemoCard';
@@ -48,8 +49,8 @@ interface TodayViewProps {
   onGoToCalendar: () => void;
 }
 
-function getGreetingId(): string {
-  const hour = new Date().getHours();
+function getGreetingId(nowMs: number): string {
+  const hour = new Date(nowMs).getHours();
   if (hour >= 4 && hour < 11) return 'Selamat pagi';
   if (hour >= 11 && hour < 15) return 'Selamat siang';
   if (hour >= 15 && hour < 18) return 'Selamat sore';
@@ -74,12 +75,20 @@ export function TodayView({
   onGoToMemos,
   onGoToCalendar,
 }: TodayViewProps) {
+  const { todayWib: todayYmd, nowMs } = useCurrentDate();
   const [quickText, setQuickText] = useState('');
   const [isDumping, setIsDumping] = useState(false);
+  const quickTextareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const todayYmd = useMemo(() => formatLocalDate(new Date(), 'Asia/Jakarta'), []);
   const tomorrowYmd = useMemo(() => addDays(todayYmd, 1), [todayYmd]);
   const dayAfterYmd = useMemo(() => addDays(todayYmd, 2), [todayYmd]);
+
+  useLayoutEffect(() => {
+    const el = quickTextareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
+  }, [quickText]);
 
   const tagMap = useMemo(() => {
     const map = new Map<string, CalendarTagItem>();
@@ -113,8 +122,7 @@ export function TodayView({
     [activeMemos],
   );
 
-  const handleQuickDumpSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const submitQuickDump = async () => {
     const trimmed = quickText.trim();
     if (!trimmed || isDumping) return;
     haptic(10);
@@ -129,6 +137,19 @@ export function TodayView({
     }
   };
 
+  const handleQuickDumpSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    await submitQuickDump();
+  };
+
+  const handleQuickKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (((e.ctrlKey || e.metaKey) && e.key === 'Enter') || (e.key === 'Enter' && !e.shiftKey)) {
+      e.preventDefault();
+      void submitQuickDump();
+    }
+  };
+
   return (
     <section aria-label="Ringkasan Hari Ini" className="space-y-4 pb-10">
       {/* Top Hero Focus Bar */}
@@ -137,7 +158,7 @@ export function TodayView({
           <div>
             <div className="flex items-center gap-2">
               <Sun className="h-4 w-4 text-lumos-accent" aria-hidden="true" />
-              <span className="text-xs font-medium text-zinc-400">{getGreetingId()}</span>
+              <span className="text-xs font-medium text-zinc-400">{getGreetingId(nowMs)}</span>
               <span className="rounded-md border border-lumos-line/70 bg-lumos-elevated/80 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-zinc-400">
                 {formatDateDDMMYYYY(todayYmd)}
               </span>
@@ -181,20 +202,23 @@ export function TodayView({
         </div>
 
         {/* Inline 0-Tap Quick Dump Bar */}
-        <form onSubmit={(e) => void handleQuickDumpSubmit(e)} className="mt-3.5 flex items-center gap-2">
-          <input
-            type="text"
+        <form onSubmit={(e) => void handleQuickDumpSubmit(e)} className="mt-3.5 flex items-end gap-2">
+          <textarea
+            id="today-quick-dump"
+            ref={quickTextareaRef}
+            rows={1}
             value={quickText}
             onChange={(e) => setQuickText(e.target.value)}
-            placeholder="Quick dump langsung ke Memos… (pakai #tag atau - [ ] list)"
+            onKeyDown={handleQuickKeyDown}
+            placeholder="Quick dump ke Memos… (#tag atau - [ ] list; Shift+Enter baris baru)"
             aria-label="Quick dump memo baru"
-            className="min-h-10 flex-1 rounded-xl border border-lumos-line bg-lumos-elevated/75 px-3.5 text-xs text-zinc-100 placeholder-zinc-500 caret-lumos-accent transition-colors focus:border-lumos-accent/55 focus:outline-none sm:text-[13px]"
+            className="min-h-10 flex-1 resize-none overflow-y-auto rounded-xl border border-lumos-line bg-lumos-elevated/75 px-3.5 py-2.5 text-base leading-snug text-zinc-100 placeholder-zinc-500 caret-lumos-accent transition-colors focus:border-lumos-accent/55 focus:outline-none sm:text-[13px]"
           />
           <button
             type="submit"
             disabled={!quickText.trim() || isDumping}
             aria-label="Simpan memo cepat"
-            className="flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-lumos-accent/35 bg-lumos-accent/15 px-3.5 text-xs font-semibold text-lumos-accent transition-colors hover:bg-lumos-accent/25 active:scale-95 disabled:opacity-45"
+            className="flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-lumos-accent/35 bg-lumos-accent/15 px-3.5 text-xs font-semibold text-lumos-accent transition-colors hover:bg-lumos-accent/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50 active:scale-95 disabled:opacity-45"
           >
             <SendHorizontal className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Dump</span>
@@ -415,58 +439,84 @@ export function TodayView({
               </p>
             ) : (
               <div className="space-y-2">
-                {recentUnpinnedMemos.map((memo) => (
-                  <div
-                    key={memo.id}
-                    className="flex items-start gap-2.5 rounded-xl border border-lumos-line/60 bg-lumos-elevated/45 p-3"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        haptic([10, 25]);
-                        onToggleComplete(memo.id, true);
-                      }}
-                      aria-label="Tandai memo selesai"
-                      className="mt-0.5 text-zinc-500 transition-colors hover:text-emerald-400 active:scale-90"
+                {recentUnpinnedMemos.map((memo) => {
+                  const checklistStats = getSubChecklistStats(memo.content);
+                  const memoTags = memo.tags ?? [];
+                  return (
+                    <div
+                      key={memo.id}
+                      className="flex items-start gap-1.5 rounded-xl border border-lumos-line/60 bg-lumos-elevated/45 p-3"
                     >
-                      <Circle className="h-4 w-4" />
-                    </button>
-                    <div className="min-w-0 flex-1">
-                      <p className="line-clamp-2 whitespace-pre-wrap break-words text-xs leading-relaxed text-zinc-200">
-                        {memo.content}
-                      </p>
-                      <div className="mt-1.5 flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              haptic(6);
-                              onTogglePin(memo.id, true);
-                            }}
-                            className="inline-flex items-center gap-1 text-[10.5px] text-zinc-500 hover:text-lumos-accent"
-                          >
-                            <Pin className="h-3 w-3" />
-                            Pin
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              haptic(6);
-                              onPromoteToCalendar(memo);
-                            }}
-                            className="inline-flex items-center gap-1 text-[10.5px] text-zinc-500 hover:text-lumos-accent"
-                          >
-                            <CalendarPlus className="h-3 w-3" />
-                            Jadwal
-                          </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          haptic([10, 25]);
+                          onToggleComplete(memo.id, true);
+                        }}
+                        aria-label="Tandai memo selesai"
+                        className="-ml-1.5 -mt-1 grid h-9 w-9 shrink-0 place-items-center rounded-lg text-zinc-500 transition-colors hover:bg-lumos-surface hover:text-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/45 active:scale-90"
+                      >
+                        <Circle className="h-4 w-4" />
+                      </button>
+                      <div className="min-w-0 flex-1">
+                        <p className="line-clamp-2 whitespace-pre-wrap break-words text-xs leading-relaxed text-zinc-200">
+                          {memo.content}
+                        </p>
+                        {(checklistStats.total > 0 || memoTags.length > 0) && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            {checklistStats.total > 0 && (
+                              <span className="rounded-full border border-lumos-line/70 bg-lumos-surface/80 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-400">
+                                {checklistStats.done}/{checklistStats.total}
+                              </span>
+                            )}
+                            {memoTags.slice(0, 3).map((tag) => (
+                              <button
+                                key={tag}
+                                type="button"
+                                onClick={() => {
+                                  haptic(6);
+                                  onGoToMemos(tag);
+                                }}
+                                className="rounded-md border border-lumos-line/70 bg-lumos-surface/70 px-1.5 py-0.5 text-[10px] font-medium text-lumos-accent transition-colors hover:border-lumos-accent/40 hover:bg-lumos-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50"
+                              >
+                                #{tag}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                haptic(6);
+                                onTogglePin(memo.id, true);
+                              }}
+                              className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-[10.5px] font-medium text-zinc-400 transition-colors hover:bg-lumos-surface hover:text-lumos-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50"
+                            >
+                              <Pin className="h-3 w-3" />
+                              Pin
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                haptic(6);
+                                onPromoteToCalendar(memo);
+                              }}
+                              className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-[10.5px] font-medium text-zinc-400 transition-colors hover:bg-lumos-surface hover:text-lumos-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50"
+                            >
+                              <CalendarPlus className="h-3 w-3" />
+                              Jadwal
+                            </button>
+                          </div>
+                          <span className="text-[10px] font-medium tabular-nums text-zinc-400">
+                            {formatDateDDMMYYYY(memo.createdAt, 'Asia/Jakarta')}
+                          </span>
                         </div>
-                        <span className="text-[10px] font-medium tabular-nums text-zinc-500">
-                          {formatDateDDMMYYYY(memo.createdAt, 'Asia/Jakarta')}
-                        </span>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

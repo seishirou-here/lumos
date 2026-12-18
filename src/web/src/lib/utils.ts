@@ -80,9 +80,9 @@ const dateFormatter = new Intl.DateTimeFormat('id-ID', {
 });
 
 /** Compact Indonesian timestamp for memo cards. */
-export function formatMemoTime(timestamp: number): string {
+export function formatMemoTime(timestamp: number, nowMs: number = Date.now()): string {
   const date = new Date(timestamp);
-  const now = new Date();
+  const now = new Date(nowMs);
   const elapsed = Math.max(0, now.getTime() - timestamp);
   const minute = 60_000;
 

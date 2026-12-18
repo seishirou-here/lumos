@@ -10,6 +10,8 @@ import {
   Circle,
   CloudOff,
   Copy,
+  Hash,
+  ListChecks,
   Loader2,
   Pencil,
   Pin,
@@ -20,15 +22,18 @@ import {
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
+  continueChecklistOnEnter,
   getSubChecklistStats,
   hasSubChecklist,
   parseMemoLines,
   toggleMemoChecklistLine,
 } from '@shared/memoChecklist';
 import { detectMemoScheduleHint } from '@shared/memoDateParser';
-import { formatDateDDMMYYYY, formatLocalDate } from '@shared/recurrence';
+import { formatDateDDMMYYYY } from '@shared/recurrence';
 import type { AgyStatus, MemoItem, MemoSyncStatus } from '@shared/types';
 
+import { showToast } from '../lib/toast';
+import { useCurrentDate } from '../lib/useCurrentDate';
 import { cn, copyText, formatMemoTime, haptic } from '../lib/utils';
 
 interface MemoCardProps {
@@ -149,7 +154,7 @@ function InlineHashtagText({
                 e.stopPropagation();
                 if (!isTrash) onSelectTag?.(tag);
               }}
-              className="memo-hashtag hover:underline focus:outline-none"
+              className="memo-hashtag rounded hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50"
             >
               {part}
             </button>
@@ -208,22 +213,30 @@ function MemoContent({
       {lines.map((seg) => {
         if (seg.kind === 'checklist') {
           const checked = Boolean(seg.checked);
+          const canToggle = !isTrash && Boolean(onToggleLine);
           return (
-            <div key={seg.lineIndex} className="flex items-start gap-2.5">
+            <div
+              key={seg.lineIndex}
+              onClick={canToggle ? () => onToggleLine?.(seg.lineIndex) : undefined}
+              className={cn(
+                '-mx-1 flex items-start gap-2.5 rounded-lg px-1 py-1 transition-colors',
+                canToggle && 'cursor-pointer hover:bg-lumos-elevated/50',
+              )}
+            >
               <button
                 type="button"
-                disabled={isTrash || !onToggleLine}
+                disabled={!canToggle}
                 onClick={(e) => {
                   e.stopPropagation();
                   onToggleLine?.(seg.lineIndex);
                 }}
                 aria-label={checked ? 'Tandai item belum selesai' : 'Tandai item selesai'}
                 className={cn(
-                  'mt-[3px] grid h-[18px] w-[18px] shrink-0 place-items-center rounded-[5px] border transition-colors active:scale-90',
+                  'mt-[2px] grid h-5 w-5 shrink-0 place-items-center rounded-[5px] border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50 active:scale-90',
                   checked
                     ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-300'
                     : 'border-zinc-600 bg-lumos-elevated/80 text-transparent hover:border-lumos-accent/60',
-                  (isTrash || !onToggleLine) && 'cursor-default opacity-60',
+                  !canToggle && 'cursor-default opacity-60',
                 )}
               >
                 <Check className="h-3 w-3" strokeWidth={3} aria-hidden="true" />
@@ -279,7 +292,7 @@ function CopyButton({ content }: { content: string }) {
       aria-label={label}
       title={label}
       className={cn(
-        '-m-1.5 grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-transparent transition-[color,background-color,border-color,transform] duration-150 ease-glide',
+        'grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-transparent transition-[color,background-color,border-color,transform] duration-150 ease-glide',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/45',
         'active:scale-90',
         copied
@@ -325,6 +338,7 @@ export function MemoCard({
   onPromoteToCalendar,
   activeTag,
 }: MemoCardProps) {
+  const { todayWib, nowMs } = useCurrentDate();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
@@ -375,16 +389,48 @@ export function MemoCard({
   );
   const scheduleHint = useMemo(() => {
     if (isTrash || isCompleted || isArchived || !onPromoteToCalendar) return null;
-    const todayWib = formatLocalDate(new Date(), 'Asia/Jakarta');
     return detectMemoScheduleHint(memo.content, todayWib);
-  }, [memo.content, isTrash, isCompleted, isArchived, onPromoteToCalendar]);
+  }, [memo.content, isTrash, isCompleted, isArchived, onPromoteToCalendar, todayWib]);
 
-  const handleToggleChecklistLine = (lineIndex: number) => {
+  const handleToggleChecklistLine = async (lineIndex: number) => {
     if (!onEdit || isTrash) return;
     const next = toggleMemoChecklistLine(memo.content, lineIndex);
     if (next === memo.content) return;
     haptic(8);
-    void onEdit(memo.id, next, memo);
+    try {
+      await onEdit(memo.id, next, memo);
+    } catch (err) {
+      showToast({
+        message: err instanceof Error ? err.message : 'Gagal memperbarui checklist.',
+        tone: 'error',
+      });
+    }
+  };
+
+  const insertEditToken = (kind: 'tag' | 'checklist') => {
+    const el = editTextareaRef.current;
+    if (!el) return;
+    haptic(6);
+    const start = el.selectionStart ?? draftContent.length;
+    const end = el.selectionEnd ?? start;
+    const before = draftContent.slice(0, start);
+    const prefix =
+      kind === 'tag'
+        ? start > 0 && !/\s$/.test(before)
+          ? ' #'
+          : '#'
+        : before.length > 0 && !before.endsWith('\n')
+          ? '\n- [ ] '
+          : '- [ ] ';
+    const next = `${before}${prefix}${draftContent.slice(end)}`;
+    setDraftContent(next);
+    window.requestAnimationFrame(() => {
+      el.focus({ preventScroll: true });
+      const cursor = start + prefix.length;
+      el.setSelectionRange(cursor, cursor);
+      el.style.height = 'auto';
+      el.style.height = `${Math.min(el.scrollHeight, 360)}px`;
+    });
   };
 
   const handleTogglePinClick = () => {
@@ -436,7 +482,7 @@ export function MemoCard({
 
   // Calculate days left in 30-day retention
   const daysLeft = isTrash
-    ? Math.max(0, Math.ceil((THIRTY_DAYS_MS - (Date.now() - memo.deletedAt!)) / (24 * 60 * 60 * 1000)))
+    ? Math.max(0, Math.ceil((THIRTY_DAYS_MS - (nowMs - memo.deletedAt!)) / (24 * 60 * 60 * 1000)))
     : 30;
 
   const handleToggleComplete = () => {
@@ -492,7 +538,6 @@ export function MemoCard({
     <article
       className={cn(
         'group animate-rise-in overflow-hidden rounded-2xl border p-4 shadow-panel transition-all duration-150 ease-glide',
-        !isEditing && 'active:scale-[0.99]',
         isEditing
           ? 'border-lumos-accent/45 bg-lumos-surface/95 ring-1 ring-lumos-accent/20'
           : isTrash
@@ -505,9 +550,9 @@ export function MemoCard({
       )}
       style={{ animationDelay: `${Math.min(index, 6) * 40}ms` }}
     >
-      <div className="mb-2.5 flex items-center justify-between gap-3">
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         {/* Left header: Checklist (if not trash), timestamp, tags/status */}
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           {!isTrash && onToggleComplete && (
             <button
               type="button"
@@ -515,7 +560,7 @@ export function MemoCard({
               aria-label={isCompleted ? 'Tandai memo belum selesai' : 'Tandai memo selesai'}
               title={isCompleted ? 'Selesai (klik untuk batal)' : 'Checklist saat selesai'}
               className={cn(
-                '-m-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-[color,background-color,border-color,transform] duration-150 ease-glide',
+                'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-[color,background-color,border-color,transform] duration-150 ease-glide',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/45 active:scale-90',
                 isCompleted
                   ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400'
@@ -532,9 +577,9 @@ export function MemoCard({
 
           <time
             dateTime={new Date(memo.createdAt).toISOString()}
-            className="text-[11px] font-medium tracking-wide text-zinc-400 truncate"
+            className="text-[11px] font-medium tracking-wide text-zinc-400"
           >
-            {formatMemoTime(memo.createdAt)}
+            {formatMemoTime(memo.createdAt, nowMs)}
             {memo.updatedAt && (
               <span className="ml-1 text-[10px] text-zinc-500" title="Memo pernah diedit">
                 · diedit
@@ -581,11 +626,11 @@ export function MemoCard({
         </div>
 
         {/* Right header: Action buttons */}
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-0.5">
           <span
             title={meta.hint}
             className={cn(
-              'flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium',
+              'mr-1 flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium',
               meta.pill,
             )}
           >
@@ -608,7 +653,7 @@ export function MemoCard({
                   aria-label="Pulihkan memo dari sampah"
                   title="Pulihkan memo kembali ke daftar aktif"
                   className={cn(
-                    '-m-1.5 flex h-9 shrink-0 items-center justify-center gap-1 rounded-lg border border-transparent px-2 text-[10.5px] font-medium text-emerald-400 transition-[color,background-color,border-color,transform] duration-150 ease-glide',
+                    'flex h-9 shrink-0 items-center justify-center gap-1 rounded-lg border border-transparent px-2 text-[10.5px] font-medium text-emerald-400 transition-[color,background-color,border-color,transform] duration-150 ease-glide',
                     'hover:border-emerald-500/30 hover:bg-emerald-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/45 active:scale-90',
                   )}
                 >
@@ -623,11 +668,11 @@ export function MemoCard({
                   aria-label={confirmDelete ? 'Konfirmasi hapus permanen' : 'Hapus permanen sekarang'}
                   title={confirmDelete ? 'Ketuk lagi untuk menghapus selamanya' : 'Hapus permanen sekarang'}
                   className={cn(
-                    '-m-1.5 flex h-9 shrink-0 items-center justify-center gap-1 rounded-lg border transition-[color,background-color,border-color,transform,padding] duration-150 ease-glide',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/45 active:scale-90',
+                    'flex h-9 shrink-0 items-center justify-center gap-1 rounded-lg border transition-[color,background-color,border-color,transform,padding] duration-150 ease-glide',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/45 active:scale-90',
                     confirmDelete
-                      ? 'border-rose-500/50 bg-rose-500/20 px-2 text-[10px] font-semibold text-rose-200'
-                      : 'w-9 border-transparent text-zinc-500 hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-300',
+                      ? 'border-red-500/50 bg-red-500/20 px-2 text-[10px] font-semibold text-red-200'
+                      : 'w-9 border-transparent text-zinc-500 hover:border-red-500/30 hover:bg-red-500/10 hover:text-red-300',
                   )}
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -644,7 +689,7 @@ export function MemoCard({
                   aria-label={isEditing ? 'Batal edit memo' : 'Edit memo'}
                   title={isEditing ? 'Batal edit' : 'Edit isi memo'}
                   className={cn(
-                    '-m-1.5 grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-transparent transition-[color,background-color,border-color,transform] duration-150 ease-glide',
+                    'grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-transparent transition-[color,background-color,border-color,transform] duration-150 ease-glide',
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/45 active:scale-90',
                     isEditing
                       ? 'border-lumos-accent/40 bg-lumos-accent/15 text-lumos-accent'
@@ -661,7 +706,7 @@ export function MemoCard({
                   aria-label={isArchived ? 'Kembalikan memo dari arsip' : 'Arsipkan memo'}
                   title={isArchived ? 'Kembalikan dari arsip' : 'Arsipkan memo'}
                   className={cn(
-                    '-m-1.5 grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-transparent transition-[color,background-color,border-color,transform] duration-150 ease-glide',
+                    'grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-transparent transition-[color,background-color,border-color,transform] duration-150 ease-glide',
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/45 active:scale-90',
                     isArchived
                       ? 'border-lumos-accent/30 bg-lumos-accent/10 text-lumos-accent'
@@ -682,11 +727,11 @@ export function MemoCard({
                   aria-label={confirmDelete ? 'Konfirmasi pindah ke sampah' : 'Pindahkan ke sampah (30 hari)'}
                   title={confirmDelete ? 'Ketuk lagi untuk memindahkan ke sampah (tersimpan 30 hari)' : 'Pindahkan ke sampah (tersimpan 30 hari)'}
                   className={cn(
-                    '-m-1.5 flex h-9 shrink-0 items-center justify-center gap-1 rounded-lg border transition-[color,background-color,border-color,transform,padding] duration-150 ease-glide',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/45 active:scale-90',
+                    'flex h-9 shrink-0 items-center justify-center gap-1 rounded-lg border transition-[color,background-color,border-color,transform,padding] duration-150 ease-glide',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/45 active:scale-90',
                     confirmDelete
-                      ? 'border-rose-500/40 bg-rose-500/15 px-2 text-[10px] font-semibold text-rose-300'
-                      : 'w-9 border-transparent text-zinc-500 hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-300',
+                      ? 'border-red-500/40 bg-red-500/15 px-2 text-[10px] font-semibold text-red-300'
+                      : 'w-9 border-transparent text-zinc-500 hover:border-red-500/30 hover:bg-red-500/10 hover:text-red-300',
                   )}
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -709,27 +754,64 @@ export function MemoCard({
               e.target.style.height = `${Math.min(e.target.scrollHeight, 360)}px`;
             }}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
               if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
                 e.preventDefault();
                 void handleSaveEdit();
               } else if (e.key === 'Escape') {
                 e.preventDefault();
                 handleCancelEdit();
+              } else if (e.key === 'Enter' && !e.shiftKey) {
+                const el = e.currentTarget;
+                const result = continueChecklistOnEnter(
+                  draftContent,
+                  el.selectionStart ?? draftContent.length,
+                  el.selectionEnd ?? draftContent.length,
+                );
+                if (result) {
+                  e.preventDefault();
+                  setDraftContent(result.nextValue);
+                  window.requestAnimationFrame(() => {
+                    el.setSelectionRange(result.nextCursor, result.nextCursor);
+                    el.style.height = 'auto';
+                    el.style.height = `${Math.min(el.scrollHeight, 360)}px`;
+                  });
+                }
               }
             }}
             rows={4}
             placeholder="Tulis perubahan memo…"
-            className="w-full resize-none rounded-xl border border-lumos-line bg-lumos-elevated/80 px-3.5 py-2.5 text-[15px] leading-relaxed text-zinc-100 placeholder-zinc-500 caret-lumos-accent focus:border-lumos-accent/60 focus:outline-none sm:text-[14.5px]"
+            className="w-full resize-none rounded-xl border border-lumos-line bg-lumos-elevated/80 px-3.5 py-2.5 text-base leading-relaxed text-zinc-100 placeholder-zinc-500 caret-lumos-accent focus:border-lumos-accent/60 focus:outline-none sm:text-[14.5px]"
           />
 
           {editError && (
-            <p className="text-xs text-rose-300">{editError}</p>
+            <p role="alert" className="text-xs text-red-300">{editError}</p>
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[10.5px] text-zinc-500">
-              <span className="hidden sm:inline">Ctrl+Enter simpan · </span>#tag otomatis terdeteksi
-            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => insertEditToken('tag')}
+                className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-lumos-line/70 bg-lumos-elevated/50 px-2.5 text-[11px] font-medium text-zinc-300 transition-colors hover:border-lumos-accent/35 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50 active:scale-95"
+              >
+                <Hash className="h-3 w-3" aria-hidden="true" />
+                Tag
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => insertEditToken('checklist')}
+                className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-lumos-line/70 bg-lumos-elevated/50 px-2.5 text-[11px] font-medium text-zinc-300 transition-colors hover:border-lumos-accent/35 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50 active:scale-95"
+              >
+                <ListChecks className="h-3 w-3" aria-hidden="true" />
+                List
+              </button>
+              <span className="hidden pl-1 text-[10.5px] text-zinc-400 sm:inline">
+                Ctrl/⌘+Enter simpan
+              </span>
+            </div>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -758,7 +840,7 @@ export function MemoCard({
             isCompleted={isCompleted}
             isTrash={isTrash}
             onSelectTag={onSelectTag}
-            onToggleLine={onEdit && !isTrash ? handleToggleChecklistLine : undefined}
+            onToggleLine={onEdit && !isTrash ? (lineIdx) => void handleToggleChecklistLine(lineIdx) : undefined}
           />
 
           {isTruncated && (
@@ -827,7 +909,7 @@ export function MemoCard({
               aria-label={isPinned ? 'Lepas sematan memo' : 'Sematkan memo ke atas'}
               title={isPinned ? 'Lepas pin' : 'Pin ke atas'}
               className={cn(
-                'inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[10.5px] font-medium transition-colors active:scale-95',
+                'inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 text-[10.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50 active:scale-95',
                 isPinned
                   ? 'border-lumos-accent/35 bg-lumos-accent/15 text-lumos-accent'
                   : 'border-lumos-line/60 bg-lumos-elevated/40 text-zinc-400 hover:border-lumos-line-strong hover:text-zinc-200',
@@ -851,7 +933,7 @@ export function MemoCard({
                   : 'Jadikan jadwal di Kalender'
               }
               className={cn(
-                'inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[10.5px] font-medium transition-colors active:scale-95',
+                'inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 text-[10.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50 active:scale-95',
                 scheduleHint
                   ? 'border-lumos-accent/40 bg-lumos-accent/[0.12] text-lumos-accent hover:bg-lumos-accent/20'
                   : 'border-lumos-line/60 bg-lumos-elevated/40 text-zinc-400 hover:border-lumos-line-strong hover:text-zinc-200',

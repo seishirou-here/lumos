@@ -102,7 +102,7 @@ export function NotificationButton() {
         aria-expanded={open}
         title={`Notifikasi HP: ${copy.label}`}
         className={cn(
-          'relative grid h-9 w-9 place-items-center rounded-full border transition-colors active:scale-95',
+          'relative grid h-10 w-10 min-h-10 min-w-10 place-items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50 active:scale-95',
           state === 'enabled'
             ? 'border-lumos-accent/35 bg-lumos-accent/10 text-lumos-accent'
             : 'border-lumos-line bg-lumos-surface/70 text-zinc-400 hover:border-lumos-accent/40 hover:text-zinc-200',
@@ -121,7 +121,7 @@ export function NotificationButton() {
         <div
           role="dialog"
           aria-label="Pengaturan notifikasi HP"
-          className="absolute right-0 top-full z-40 mt-2 w-[min(18rem,calc(100vw-2rem))] rounded-2xl border border-lumos-line bg-lumos-elevated p-3.5 text-left shadow-panel-raised"
+          className="fixed right-4 top-[calc(var(--safe-top)+4rem)] z-40 w-[min(18rem,calc(100vw-2rem))] rounded-2xl border border-lumos-line bg-lumos-elevated p-3.5 text-left shadow-panel-raised animate-fade-in sm:absolute sm:right-0 sm:top-full sm:mt-2"
         >
           <div className="mb-2 flex items-start justify-between gap-2">
             <div>

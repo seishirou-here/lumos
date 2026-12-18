@@ -10,7 +10,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { isTagPrivate } from '@shared/exportSchedule';
 import type { CalendarColorKey, CalendarEventItem, CalendarTagItem } from '@shared/types';
@@ -20,6 +20,7 @@ import {
   getSwatch,
   normalizeTagSlug,
 } from '../../lib/calendarColors';
+import { useModalDialog } from '../../lib/useModalDialog';
 import { cn, haptic } from '../../lib/utils';
 
 interface TagManagerSheetProps {
@@ -64,13 +65,7 @@ export function TagManagerSheet({
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  useModalDialog({ open: true, onClose, disabled: busy });
 
   const usageCount = useMemo(() => {
     const map = new Map<string, number>();
@@ -184,7 +179,7 @@ export function TagManagerSheet({
       aria-modal="true"
       aria-label="Kelola Tag Kalender"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-sm animate-fade-in sm:items-center sm:p-4"
+      className="fixed inset-0 z-[60] flex items-end justify-center overscroll-contain bg-black/65 backdrop-blur-sm animate-fade-in sm:items-center sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -207,7 +202,7 @@ export function TagManagerSheet({
           </button>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 pb-safe sm:pb-5">
+        <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 pb-safe sm:pb-5">
           {/* Create / Edit Tag Form */}
           <form
             onSubmit={(e) => void handleSubmit(e)}
@@ -234,7 +229,7 @@ export function TagManagerSheet({
                 placeholder="Nama tag (misal: libur, organisasi, project)"
                 value={nameInput}
                 onChange={(e) => setNameInput(e.target.value)}
-                className="min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-xs text-zinc-100 placeholder-zinc-500 focus:border-lumos-accent focus:outline-none"
+                className="min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-base text-zinc-100 placeholder-zinc-500 focus:border-lumos-accent focus:outline-none sm:text-xs"
               />
               {slugPreview && (
                 <p className="mt-1 text-[10.5px] text-zinc-400">

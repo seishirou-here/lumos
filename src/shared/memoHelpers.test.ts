@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  continueChecklistOnEnter,
   getSubChecklistStats,
   hasSubChecklist,
   parseMemoLines,
@@ -69,4 +70,33 @@ test('memoChecklist parses and toggles inline - [ ] / - [x] lines cleanly', () =
 
   const untoggled = toggleMemoChecklistLine(toggled, 2);
   assert.equal(untoggled, 'Belanja bulanan #personal\n- [x] Beras\n- [ ] Sabun\nCatatan tambahan');
+});
+
+test('continueChecklistOnEnter inserts next checklist line, preserves indent, and exits empty item', () => {
+  const withText = '- [ ] Beli kopi';
+  const cont = continueChecklistOnEnter(withText, withText.length, withText.length);
+  assert.deepEqual(cont, {
+    nextValue: '- [ ] Beli kopi\n- [ ] ',
+    nextCursor: '- [ ] Beli kopi\n- [ ] '.length,
+  });
+
+  const indented = '  - [x] Selesai';
+  const contIndent = continueChecklistOnEnter(indented, indented.length, indented.length);
+  assert.deepEqual(contIndent, {
+    nextValue: '  - [x] Selesai\n  - [ ] ',
+    nextCursor: '  - [x] Selesai\n  - [ ] '.length,
+  });
+
+  const empty = 'Judul\n- [ ] ';
+  const exited = continueChecklistOnEnter(empty, empty.length, empty.length);
+  assert.deepEqual(exited, {
+    nextValue: 'Judul\n',
+    nextCursor: 'Judul\n'.length,
+  });
+
+  const plain = 'Catatan biasa';
+  assert.equal(continueChecklistOnEnter(plain, plain.length, plain.length), null);
+
+  // Respect maxLength cap
+  assert.equal(continueChecklistOnEnter(withText, withText.length, withText.length, 18), null);
 });

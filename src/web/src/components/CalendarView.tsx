@@ -10,7 +10,7 @@ import {
   Tag,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 
 import type {
   CalendarColorKey,
@@ -21,7 +21,6 @@ import type {
 import {
   addDays,
   expandAllEvents,
-  formatLocalDate,
   parseDateOnly,
 } from '@shared/recurrence';
 
@@ -39,6 +38,7 @@ import {
   updateFirestoreCalendarTag,
 } from '../lib/firestoreCalendar';
 import { showToast } from '../lib/toast';
+import { useCurrentDate } from '../lib/useCurrentDate';
 import { cn, haptic } from '../lib/utils';
 import { AgendaView } from './calendar/AgendaView';
 import {
@@ -62,8 +62,30 @@ import { TagManagerSheet } from './calendar/TagManagerSheet';
 import { TimeGrid } from './calendar/TimeGrid';
 import { TimelineView } from './calendar/TimelineView';
 
-type DesktopViewMode = 'month' | 'week' | 'day' | 'timeline';
-type MobileViewMode = 'month' | 'agenda' | 'timeline';
+export type DesktopViewMode = 'month' | 'week' | 'day' | 'timeline';
+export type MobileViewMode = 'month' | 'agenda' | 'timeline';
+
+export interface CalendarViewState {
+  desktopView: DesktopViewMode;
+  mobileView: MobileViewMode;
+  sidebarOpen: boolean;
+  anchorDate: string;
+  selectedDate: string;
+  hiddenTagIds: Set<string>;
+  searchQuery: string;
+}
+
+export function createInitialCalendarViewState(todayStr: string): CalendarViewState {
+  return {
+    desktopView: 'month',
+    mobileView: 'month',
+    sidebarOpen: true,
+    anchorDate: todayStr,
+    selectedDate: todayStr,
+    hiddenTagIds: new Set(),
+    searchQuery: '',
+  };
+}
 
 interface CalendarViewProps {
   /** Shared calendar events & tags hydrated at workspace level (falls back to local subscription if omitted). */
@@ -71,6 +93,9 @@ interface CalendarViewProps {
   sharedTags?: CalendarTagItem[];
   sharedTagsHydrated?: boolean;
   sharedSyncError?: string | null;
+  /** Optional preserved view/filter state across tab switches. */
+  viewState?: CalendarViewState;
+  onViewStateChange?: Dispatch<SetStateAction<CalendarViewState>>;
   /** Optional event ID opened from an FCM notification deep-link (`/?tab=calendar&event=<id>`). */
   deepLinkEventId?: string | null;
   /** Optional occurrence date from deep-link (`&date=YYYY-MM-DD`). */
@@ -86,13 +111,15 @@ export function CalendarView({
   sharedTags,
   sharedTagsHydrated,
   sharedSyncError,
+  viewState,
+  onViewStateChange,
   deepLinkEventId,
   deepLinkDate,
   onConsumeDeepLink,
   pendingDraft,
   onConsumeDraft,
 }: CalendarViewProps) {
-  const todayStr = useMemo(() => formatLocalDate(new Date()), []);
+  const { todayWib: todayStr } = useCurrentDate();
 
   const [localEvents, setLocalEvents] = useState<CalendarEventItem[]>([]);
   const [localTags, setLocalTags] = useState<CalendarTagItem[]>(DEFAULT_CALENDAR_TAGS);
@@ -104,16 +131,59 @@ export function CalendarView({
   const tagsHydrated = sharedTags !== undefined ? (sharedTagsHydrated ?? true) : localTagsHydrated;
   const syncError = sharedSyncError ?? localSyncError;
 
-  const [desktopView, setDesktopView] = useState<DesktopViewMode>('month');
-  const [mobileView, setMobileView] = useState<MobileViewMode>('month');
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [localViewState, setLocalViewState] = useState<CalendarViewState>(() =>
+    createInitialCalendarViewState(todayStr),
+  );
+  const activeViewState = viewState ?? localViewState;
+  const updateViewState: Dispatch<SetStateAction<CalendarViewState>> =
+    onViewStateChange ?? setLocalViewState;
 
-  const [anchorDate, setAnchorDate] = useState(todayStr);
-  const [selectedDate, setSelectedDate] = useState(todayStr);
-  const [hiddenTagIds, setHiddenTagIds] = useState<Set<string>>(() => new Set());
+  const {
+    desktopView,
+    mobileView,
+    sidebarOpen,
+    anchorDate,
+    selectedDate,
+    hiddenTagIds,
+    searchQuery,
+  } = activeViewState;
+
+  const setDesktopView = useCallback(
+    (next: DesktopViewMode) => updateViewState((prev) => ({ ...prev, desktopView: next })),
+    [updateViewState],
+  );
+  const setMobileView = useCallback(
+    (next: MobileViewMode) => updateViewState((prev) => ({ ...prev, mobileView: next })),
+    [updateViewState],
+  );
+  const setSidebarOpen = useCallback(
+    (updater: (v: boolean) => boolean) =>
+      updateViewState((prev) => ({ ...prev, sidebarOpen: updater(prev.sidebarOpen) })),
+    [updateViewState],
+  );
+  const setAnchorDate = useCallback(
+    (next: string) => updateViewState((prev) => ({ ...prev, anchorDate: next })),
+    [updateViewState],
+  );
+  const setSelectedDate = useCallback(
+    (next: string) => updateViewState((prev) => ({ ...prev, selectedDate: next })),
+    [updateViewState],
+  );
+  const setHiddenTagIds = useCallback(
+    (updater: Set<string> | ((prev: Set<string>) => Set<string>)) =>
+      updateViewState((prev) => ({
+        ...prev,
+        hiddenTagIds: typeof updater === 'function' ? updater(prev.hiddenTagIds) : updater,
+      })),
+    [updateViewState],
+  );
+  const setSearchQuery = useCallback(
+    (next: string) => updateViewState((prev) => ({ ...prev, searchQuery: next })),
+    [updateViewState],
+  );
+
   const [mobileTagFilter, setMobileTagFilter] = useState<string>('all');
   const [mobileTagsOpen, setMobileTagsOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
 
   // Selection & modal/sheet states
   const [selectedOccurrence, setSelectedOccurrence] = useState<CalendarOccurrence | null>(null);
@@ -162,11 +232,14 @@ export function CalendarView({
   // Open pre-filled create sheet when promoted from a Memo or TodayView
   useEffect(() => {
     if (!pendingDraft) return;
-    setAnchorDate(pendingDraft.date);
-    setSelectedDate(pendingDraft.date);
+    updateViewState((prev) => ({
+      ...prev,
+      anchorDate: pendingDraft.date,
+      selectedDate: pendingDraft.date,
+    }));
     setSheetState({ kind: 'create', draft: pendingDraft });
     onConsumeDraft?.();
-  }, [pendingDraft, onConsumeDraft]);
+  }, [pendingDraft, onConsumeDraft, updateViewState]);
 
   const tagMap = useMemo(() => {
     const map = new Map<string, CalendarTagItem>();
@@ -522,7 +595,7 @@ export function CalendarView({
             placeholder="Cari jadwal, lokasi, atau #tag…"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="min-h-11 w-full rounded-2xl border border-lumos-line/80 bg-lumos-surface/85 pl-10 pr-10 text-sm text-zinc-100 placeholder-zinc-500 shadow-panel backdrop-blur-xl transition-colors focus:border-lumos-accent focus:outline-none"
+            className="min-h-11 w-full rounded-2xl border border-lumos-line/80 bg-lumos-surface/85 pl-10 pr-10 text-base text-zinc-100 placeholder-zinc-500 shadow-panel backdrop-blur-xl transition-colors focus:border-lumos-accent focus:outline-none sm:text-sm"
           />
           {searchQuery && (
             <button
