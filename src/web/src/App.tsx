@@ -17,6 +17,7 @@ import type { EventDraftInitial } from './components/calendar/EventModalSheet';
 import { Composer } from './components/Composer';
 import { Header, type ConnectionStatus } from './components/Header';
 import { MemoStream } from './components/MemoStream';
+import { ToastViewport } from './components/ToastViewport';
 import { TodayView } from './components/TodayView';
 import { DEFAULT_CALENDAR_TAGS } from './lib/calendarColors';
 import {
@@ -35,6 +36,7 @@ import {
   toggleFirestoreMemoPin,
   updateFirestoreMemoContent,
 } from './lib/firestoreMemos';
+import { showToast } from './lib/toast';
 import { cn, createMemoId, extractTags, haptic } from './lib/utils';
 
 type WorkspaceTab = 'today' | 'stream' | 'calendar';
@@ -181,7 +183,7 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
     };
   }, []);
 
-  const handleDump = useCallback(async (content: string) => {
+  const handleDump = useCallback(async (content: string, options?: { fromToday?: boolean }) => {
     const tags = extractTags(content);
     const hasAgyTag = tags.includes('agy');
     const now = Date.now();
@@ -199,68 +201,121 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
 
     try {
       await createFirestoreMemo(memo);
+      if (options?.fromToday || window.scrollY > 120) {
+        showToast({ message: 'Memo tersimpan', tone: 'success', durationMs: 2400 });
+      }
     } catch (error) {
       console.error('Lumos: failed to write memo to Firestore.', error);
+      showToast({ message: 'Gagal menyimpan memo. Coba lagi.', tone: 'error' });
+      throw error;
     }
   }, []);
 
   const handleEditMemo = useCallback(async (id: string, nextContent: string, memo: MemoItem) => {
-    await updateFirestoreMemoContent(id, nextContent, memo);
+    try {
+      await updateFirestoreMemoContent(id, nextContent, memo);
+    } catch (error) {
+      console.error('Lumos: failed to update memo content.', error);
+      showToast({ message: 'Gagal memperbarui memo.', tone: 'error' });
+      throw error;
+    }
   }, []);
 
   const handleTogglePin = useCallback(async (id: string, pinned: boolean) => {
     try {
       await toggleFirestoreMemoPin(id, pinned);
+      showToast({
+        message: pinned ? 'Memo disematkan' : 'Sematan dilepas',
+        tone: 'default',
+        durationMs: 2400,
+      });
     } catch (error) {
       console.error('Lumos: failed to update pin state.', error);
+      showToast({ message: 'Gagal mengubah sematan memo.', tone: 'error' });
     }
   }, []);
 
   const handleToggleComplete = useCallback(async (id: string, completed: boolean) => {
     try {
       await toggleFirestoreMemoComplete(id, completed);
+      showToast({
+        message: completed ? 'Memo ditandai selesai' : 'Memo dibuka kembali',
+        tone: 'success',
+        actionLabel: 'Urungkan',
+        onAction: async () => {
+          await toggleFirestoreMemoComplete(id, !completed);
+        },
+      });
     } catch (error) {
       console.error('Lumos: failed to update completed state.', error);
+      showToast({ message: 'Gagal mengubah status memo.', tone: 'error' });
     }
   }, []);
 
   const handleArchiveMemo = useCallback(async (id: string, archived: boolean) => {
     try {
       await setFirestoreMemoArchived(id, archived);
+      showToast({
+        message: archived ? 'Memo diarsipkan' : 'Memo dikembalikan dari arsip',
+        tone: 'default',
+        actionLabel: 'Urungkan',
+        onAction: async () => {
+          await setFirestoreMemoArchived(id, !archived);
+        },
+      });
     } catch (error) {
       console.error('Lumos: failed to update archive state.', error);
+      showToast({ message: 'Gagal mengubah status arsip.', tone: 'error' });
     }
   }, []);
 
   const handleDeleteMemo = useCallback(async (id: string) => {
     try {
       await softDeleteFirestoreMemo(id);
+      showToast({
+        message: 'Dipindahkan ke Sampah',
+        tone: 'default',
+        actionLabel: 'Urungkan',
+        onAction: async () => {
+          await restoreFirestoreMemo(id);
+        },
+      });
     } catch (error) {
       console.error('Lumos: failed to move memo to trash.', error);
+      showToast({ message: 'Gagal memindahkan ke Sampah.', tone: 'error' });
     }
   }, []);
 
   const handleRestoreMemo = useCallback(async (id: string) => {
     try {
       await restoreFirestoreMemo(id);
+      showToast({ message: 'Memo dipulihkan', tone: 'success' });
     } catch (error) {
       console.error('Lumos: failed to restore memo from trash.', error);
+      showToast({ message: 'Gagal memulihkan memo.', tone: 'error' });
     }
   }, []);
 
   const handlePermanentDeleteMemo = useCallback(async (id: string) => {
     try {
       await permanentDeleteFirestoreMemo(id);
+      showToast({ message: 'Memo dihapus permanen', tone: 'default' });
     } catch (error) {
       console.error('Lumos: failed to permanently delete memo.', error);
+      showToast({ message: 'Gagal menghapus memo permanen.', tone: 'error' });
     }
   }, []);
 
   const handleEmptyTrash = useCallback(async (trashIds: string[]) => {
     try {
       await emptyFirestoreTrash(trashIds);
+      showToast({
+        message: `${trashIds.length} memo di Sampah dikosongkan`,
+        tone: 'default',
+      });
     } catch (error) {
       console.error('Lumos: failed to empty trash.', error);
+      showToast({ message: 'Gagal mengosongkan Sampah.', tone: 'error' });
     }
   }, []);
 
@@ -395,7 +450,7 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
               tags={calendarTags}
               agyPendingCount={agyPendingCount}
               isHydrating={isHydrating}
-              onQuickDump={handleDump}
+              onQuickDump={(content) => handleDump(content, { fromToday: true })}
               onEditMemo={handleEditMemo}
               onTogglePin={handleTogglePin}
               onToggleComplete={handleToggleComplete}
@@ -412,7 +467,7 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
             />
           ) : activeTab === 'stream' ? (
             <>
-              <Composer onSubmit={handleDump} />
+              <Composer onSubmit={(content) => handleDump(content)} />
               <MemoStream
                 memos={memos}
                 isLoading={isHydrating}
@@ -448,6 +503,8 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
           Cloud Firestore · Offline-first · #agy inbox · 30 hari sampah
         </footer>
       </div>
+
+      <ToastViewport isComposerDocked={activeTab === 'stream'} />
     </div>
   );
 }

@@ -38,6 +38,7 @@ import {
   syncFirestoreReminderIndex,
   updateFirestoreCalendarTag,
 } from '../lib/firestoreCalendar';
+import { showToast } from '../lib/toast';
 import { cn, haptic } from '../lib/utils';
 import { AgendaView } from './calendar/AgendaView';
 import {
@@ -363,46 +364,74 @@ export function CalendarView({
 
   // Firestore mutations (also keep compact `meta/reminderIndex` synced for Cloudflare 1m cron)
   const handleSaveEvent = async (event: CalendarEventItem) => {
-    await saveFirestoreCalendarEvent(event);
-    const nextEvents = events.some((e) => e.id === event.id)
-      ? events.map((e) => (e.id === event.id ? event : e))
-      : [...events, event];
-    void syncFirestoreReminderIndex(nextEvents).catch(() => {});
+    const isUpdate = events.some((e) => e.id === event.id);
+    try {
+      await saveFirestoreCalendarEvent(event);
+      const nextEvents = isUpdate
+        ? events.map((e) => (e.id === event.id ? event : e))
+        : [...events, event];
+      void syncFirestoreReminderIndex(nextEvents).catch(() => {});
+      showToast({
+        message: isUpdate ? 'Jadwal diperbarui' : 'Jadwal disimpan',
+        tone: 'success',
+      });
+    } catch (err) {
+      showToast({ message: 'Gagal menyimpan jadwal.', tone: 'error' });
+      throw err;
+    }
   };
 
   const handleDeleteAll = async (eventId: string) => {
-    await deleteFirestoreCalendarEvent(eventId);
-    if (selectedOccurrence?.eventId === eventId) setSelectedOccurrence(null);
-    const nextEvents = events.filter((e) => e.id !== eventId);
-    void syncFirestoreReminderIndex(nextEvents).catch(() => {});
+    try {
+      await deleteFirestoreCalendarEvent(eventId);
+      if (selectedOccurrence?.eventId === eventId) setSelectedOccurrence(null);
+      const nextEvents = events.filter((e) => e.id !== eventId);
+      void syncFirestoreReminderIndex(nextEvents).catch(() => {});
+      showToast({ message: 'Jadwal dihapus', tone: 'default' });
+    } catch (err) {
+      showToast({ message: 'Gagal menghapus jadwal.', tone: 'error' });
+      throw err;
+    }
   };
 
   const handleSkipSingle = async (event: CalendarEventItem, occurrenceDate: string) => {
-    await skipRecurringOccurrence(event, occurrenceDate);
-    if (selectedOccurrence?.occurrenceKey === `${event.id}::${occurrenceDate}`) {
-      setSelectedOccurrence(null);
+    try {
+      await skipRecurringOccurrence(event, occurrenceDate);
+      if (selectedOccurrence?.occurrenceKey === `${event.id}::${occurrenceDate}`) {
+        setSelectedOccurrence(null);
+      }
+      const nextEvents =
+        !event.recurrence || event.recurrence.freq === 'none'
+          ? events.filter((e) => e.id !== event.id)
+          : events.map((e) =>
+              e.id === event.id && e.recurrence
+                ? {
+                    ...e,
+                    recurrence: {
+                      ...e.recurrence,
+                      exdates: Array.from(
+                        new Set([...(e.recurrence.exdates ?? []), occurrenceDate]),
+                      ).sort(),
+                    },
+                  }
+                : e,
+            );
+      void syncFirestoreReminderIndex(nextEvents).catch(() => {});
+      showToast({ message: 'Tanggal dilewati', tone: 'default' });
+    } catch (err) {
+      showToast({ message: 'Gagal melewati tanggal.', tone: 'error' });
+      throw err;
     }
-    const nextEvents =
-      !event.recurrence || event.recurrence.freq === 'none'
-        ? events.filter((e) => e.id !== event.id)
-        : events.map((e) =>
-            e.id === event.id && e.recurrence
-              ? {
-                  ...e,
-                  recurrence: {
-                    ...e.recurrence,
-                    exdates: Array.from(
-                      new Set([...(e.recurrence.exdates ?? []), occurrenceDate]),
-                    ).sort(),
-                  },
-                }
-              : e,
-          );
-    void syncFirestoreReminderIndex(nextEvents).catch(() => {});
   };
 
   const handleCreateTag = async (tag: CalendarTagItem) => {
-    await saveFirestoreCalendarTag(tag);
+    try {
+      await saveFirestoreCalendarTag(tag);
+      showToast({ message: `Tag #${tag.name} dibuat`, tone: 'success' });
+    } catch (err) {
+      showToast({ message: 'Gagal membuat tag.', tone: 'error' });
+      throw err;
+    }
   };
 
   const handleUpdateTag = async (
@@ -411,22 +440,47 @@ export function CalendarView({
     nextColor: CalendarColorKey,
     options?: { isPrivate?: boolean },
   ) => {
-    await updateFirestoreCalendarTag(existing, nextName, nextColor, events, options);
+    try {
+      await updateFirestoreCalendarTag(existing, nextName, nextColor, events, options);
+      showToast({ message: `Tag #${nextName} diperbarui`, tone: 'success' });
+    } catch (err) {
+      showToast({ message: 'Gagal memperbarui tag.', tone: 'error' });
+      throw err;
+    }
   };
 
   const handleDeleteTag = async (tagId: string) => {
-    await deleteFirestoreCalendarTag(tagId, events);
-    if (mobileTagFilter === tagId) setMobileTagFilter('all');
-    setHiddenTagIds((prev) => {
-      if (!prev.has(tagId)) return prev;
-      const next = new Set(prev);
-      next.delete(tagId);
-      return next;
-    });
+    try {
+      await deleteFirestoreCalendarTag(tagId, events);
+      if (mobileTagFilter === tagId) setMobileTagFilter('all');
+      setHiddenTagIds((prev) => {
+        if (!prev.has(tagId)) return prev;
+        const next = new Set(prev);
+        next.delete(tagId);
+        return next;
+      });
+      showToast({ message: `Tag #${tagId} dihapus`, tone: 'default' });
+    } catch (err) {
+      showToast({ message: 'Gagal menghapus tag.', tone: 'error' });
+      throw err;
+    }
   };
 
   const handleImportHolidays = async () => {
-    return importFixedIndonesianHolidays(events, tags);
+    try {
+      const count = await importFixedIndonesianHolidays(events, tags);
+      showToast({
+        message:
+          count > 0
+            ? `${count} Libur Nasional ditambahkan`
+            : 'Semua Libur Nasional sudah tersedia',
+        tone: 'success',
+      });
+      return count;
+    } catch (err) {
+      showToast({ message: 'Gagal mengimpor libur nasional.', tone: 'error' });
+      throw err;
+    }
   };
 
   const desktopTitle =

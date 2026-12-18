@@ -37,6 +37,7 @@ import { expandAllEvents, formatLocalDate } from '@shared/recurrence';
 import type { CalendarEventItem, CalendarTagItem } from '@shared/types';
 
 import { getSwatch } from '../../lib/calendarColors';
+import { showToast } from '../../lib/toast';
 import { cn, copyText, haptic } from '../../lib/utils';
 
 interface ExportScheduleSheetProps {
@@ -318,6 +319,7 @@ export function ExportScheduleSheet({
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       });
       triggerBrowserDownload(blob, filename);
+      showToast({ message: `File .${activeFormat.ext} diunduh`, tone: 'success' });
       return;
     }
 
@@ -330,6 +332,7 @@ export function ExportScheduleSheet({
     };
     const blob = new Blob([textOutput], { type: mimeMap[formatId] });
     triggerBrowserDownload(blob, filename);
+    showToast({ message: `File .${activeFormat.ext} diunduh`, tone: 'success' });
   };
 
   const handleCopy = async () => {
@@ -338,7 +341,10 @@ export function ExportScheduleSheet({
     haptic(ok ? 10 : [12, 40, 12]);
     if (ok) {
       setCopiedState('copied');
+      showToast({ message: 'Tersalin ke clipboard', tone: 'success', durationMs: 2400 });
       window.setTimeout(() => setCopiedState('idle'), 1800);
+    } else {
+      showToast({ message: 'Gagal menyalin ke clipboard.', tone: 'error' });
     }
   };
 
