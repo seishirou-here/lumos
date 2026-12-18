@@ -132,7 +132,7 @@ export function NotificationButton() {
                   state === 'enabled'
                     ? 'text-emerald-400'
                     : state === 'denied' || state === 'unsupported'
-                      ? 'text-rose-300'
+                      ? 'text-red-300'
                       : 'text-zinc-400',
                 )}
               >
@@ -185,7 +185,7 @@ export function NotificationButton() {
                   type="button"
                   disabled={busy}
                   onClick={() => void run(disablePush, 'Notifikasi dimatikan untuk HP ini.')}
-                  className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-lumos-line px-3 text-sm font-medium text-zinc-300 transition-colors hover:border-rose-500/40 hover:text-rose-300 disabled:opacity-60"
+                  className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-lumos-line px-3 text-sm font-medium text-zinc-300 transition-colors hover:border-red-500/40 hover:text-red-300 disabled:opacity-60"
                 >
                   <BellOff className="h-4 w-4" aria-hidden="true" />
                   Matikan di HP ini
@@ -199,7 +199,7 @@ export function NotificationButton() {
               role="status"
               className={cn(
                 'mt-2.5 text-[11px] leading-relaxed',
-                message.tone === 'ok' ? 'text-emerald-400' : 'text-rose-300',
+                message.tone === 'ok' ? 'text-emerald-400' : 'text-red-300',
               )}
             >
               {message.text}

@@ -80,15 +80,19 @@ function StreamSkeleton() {
 
 function EmptyStream({
   tab,
+  hasAnyMemo,
   hasTagFilter,
   hasSearchOrDateFilter,
+  onResetAllFilters,
 }: {
   tab: StreamTab;
+  hasAnyMemo: boolean;
   hasTagFilter: boolean;
   hasSearchOrDateFilter: boolean;
+  onResetAllFilters?: () => void;
 }) {
   let title = 'Belum ada memo';
-  let desc = 'Tulis ide atau catatan di atas. Tersimpan aman secara lokal di perangkat.';
+  let desc = 'Tulis ide atau catatan di atas. Offline-first · tersinkronisasi ke Cloud Firestore.';
 
   if (hasSearchOrDateFilter) {
     title = 'Tidak ada memo yang cocok';
@@ -105,7 +109,7 @@ function EmptyStream({
   } else if (tab === 'archived') {
     title = 'Arsip masih kosong';
     desc = 'Memo yang kamu arsipkan akan tersimpan rapi di sini.';
-  } else if (tab === 'active') {
+  } else if (tab === 'active' && hasAnyMemo) {
     title = 'Semua tugas telah diselesaikan!';
     desc = 'Tidak ada memo aktif yang tertunda saat ini. Bagus sekali!';
   }
@@ -114,7 +118,7 @@ function EmptyStream({
     <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-lumos-line/90 px-6 py-12 text-center">
       <div className="mb-3 grid h-11 w-11 place-items-center rounded-full bg-lumos-accent/5 text-lumos-accent/80 ring-1 ring-inset ring-lumos-accent/15">
         {tab === 'trash' ? (
-          <Trash2 className="h-5 w-5 text-rose-400" aria-hidden="true" />
+          <Trash2 className="h-5 w-5 text-red-400" aria-hidden="true" />
         ) : tab === 'archived' ? (
           <Archive className="h-5 w-5" aria-hidden="true" />
         ) : tab === 'completed' ? (
@@ -123,8 +127,21 @@ function EmptyStream({
           <Sparkles className="h-5 w-5" aria-hidden="true" />
         )}
       </div>
-      <p className="text-sm font-medium text-zinc-300">{title}</p>
-      <p className="mt-1 max-w-[32ch] text-xs leading-relaxed text-zinc-500">{desc}</p>
+      <p className="text-sm font-medium text-zinc-200">{title}</p>
+      <p className="mt-1 max-w-[34ch] text-xs leading-relaxed text-zinc-400">{desc}</p>
+      {(hasTagFilter || hasSearchOrDateFilter) && onResetAllFilters && (
+        <button
+          type="button"
+          onClick={() => {
+            haptic(6);
+            onResetAllFilters();
+          }}
+          className="mt-4 inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-lumos-accent/35 bg-lumos-accent/15 px-3.5 text-xs font-semibold text-lumos-accent transition-colors hover:bg-lumos-accent/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50 active:scale-95"
+        >
+          <X className="h-3.5 w-3.5" aria-hidden="true" />
+          Reset semua filter
+        </button>
+      )}
     </div>
   );
 }
@@ -187,12 +204,27 @@ export function MemoStream({
     updateFilter({ datePreset: 'all', dateFrom: '', dateTo: '' });
   };
 
-  // Compute tag tracker metrics directly from current non-deleted, non-archived memos
+  const resetAllFilters = () => {
+    onSelectTag?.(undefined);
+    updateFilter({
+      searchQuery: '',
+      datePreset: 'all',
+      dateFrom: '',
+      dateTo: '',
+    });
+  };
+
+  // Compute tag tracker metrics from current scope (include archived memos only when viewing Arsip)
   const tagStats = useMemo(() => {
     const map = new Map<string, { total: number; completed: number; active: number }>();
 
     for (const memo of memos) {
-      if (memo.archived || memo.deletedAt) continue;
+      if (memo.deletedAt) continue;
+      if (tab === 'archived') {
+        if (!memo.archived) continue;
+      } else if (memo.archived) {
+        continue;
+      }
       const inline = (memo.content.match(/#[\p{L}\p{N}_-]+/gu) ?? []).map((t) =>
         t.slice(1).toLowerCase(),
       );
@@ -217,7 +249,7 @@ export function MemoStream({
     return Array.from(map.entries())
       .map(([tag, stat]) => ({ tag, ...stat }))
       .sort((a, b) => b.total - a.total || a.tag.localeCompare(b.tag));
-  }, [memos]);
+  }, [memos, tab]);
 
   // Filter memos by selected status tab, tag, search text/DD/MM/YYYY, and date filter
   const filteredMemos = useMemo(() => {
@@ -425,6 +457,7 @@ export function MemoStream({
                 aria-hidden="true"
               />
               <input
+                id="memo-search-input"
                 type="text"
                 value={searchQuery}
                 onChange={(e) => updateFilter({ searchQuery: e.target.value })}
@@ -461,7 +494,13 @@ export function MemoStream({
               )}
             >
               <CalendarIcon className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">{dateFilterLabel ?? 'Tanggal'}</span>
+              <span
+                className={cn(
+                  dateFilterLabel ? 'inline max-w-[88px] truncate text-[11px]' : 'hidden sm:inline',
+                )}
+              >
+                {dateFilterLabel ?? 'Tanggal'}
+              </span>
             </button>
           </div>
 
@@ -519,8 +558,11 @@ export function MemoStream({
               {datePreset === 'custom' && (
                 <div className="grid grid-cols-2 gap-2 pt-0.5">
                   <div>
-                    <label className="block text-[10.5px] text-zinc-400">Tanggal / Dari</label>
+                    <label htmlFor="memo-date-from" className="block text-[10.5px] text-zinc-400">
+                      Tanggal / Dari
+                    </label>
                     <input
+                      id="memo-date-from"
                       type="date"
                       value={dateFrom}
                       onChange={(e) => updateFilter({ dateFrom: e.target.value })}
@@ -528,8 +570,11 @@ export function MemoStream({
                     />
                   </div>
                   <div>
-                    <label className="block text-[10.5px] text-zinc-400">Sampai (Opsional)</label>
+                    <label htmlFor="memo-date-to" className="block text-[10.5px] text-zinc-400">
+                      Sampai (Opsional)
+                    </label>
                     <input
+                      id="memo-date-to"
                       type="date"
                       min={dateFrom || undefined}
                       value={dateTo}
@@ -554,9 +599,20 @@ export function MemoStream({
             {tab === 'trash' ? 'Kotak Sampah (30 Hari)' : 'Memos'}
           </h2>
           {selectedTag && tab !== 'trash' && (
-            <span className="flex items-center gap-1 rounded-full border border-lumos-accent/30 bg-lumos-accent/10 px-2 py-0.5 text-[10px] font-semibold text-lumos-accent">
-              <Filter className="h-2.5 w-2.5" />#{selectedTag}
-            </span>
+            <button
+              type="button"
+              onClick={() => {
+                haptic(6);
+                onSelectTag?.(undefined);
+              }}
+              title="Klik untuk hapus filter tag"
+              aria-label={`Hapus filter tag #${selectedTag}`}
+              className="flex items-center gap-1 rounded-full border border-lumos-accent/35 bg-lumos-accent/15 px-2 py-0.5 text-[10px] font-semibold text-lumos-accent transition-colors hover:bg-lumos-accent/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50"
+            >
+              <Filter className="h-2.5 w-2.5" aria-hidden="true" />
+              <span>#{selectedTag}</span>
+              <X className="h-2.5 w-2.5" aria-hidden="true" />
+            </button>
           )}
           {dateFilterLabel && (
             <button
@@ -577,10 +633,10 @@ export function MemoStream({
             type="button"
             onClick={handleEmptyTrashClick}
             className={cn(
-              'flex min-h-8 items-center gap-1.5 rounded-xl border px-3 text-[11px] font-semibold transition-colors active:scale-95',
+              'flex min-h-8 items-center gap-1.5 rounded-xl border px-3 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400/50 active:scale-95',
               confirmEmptyTrash
-                ? 'border-rose-500/60 bg-rose-500/20 text-rose-200'
-                : 'border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/15',
+                ? 'border-red-500/60 bg-red-500/20 text-red-200'
+                : 'border-red-500/35 bg-red-500/10 text-red-300 hover:bg-red-500/15',
             )}
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -612,7 +668,7 @@ export function MemoStream({
               id === 'completed'
                 ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
                 : id === 'trash'
-                  ? 'border-rose-500/35 bg-rose-500/15 text-rose-300'
+                  ? 'border-red-500/35 bg-red-500/15 text-red-300'
                   : 'border-lumos-accent/35 bg-lumos-accent/15 text-lumos-accent';
             return (
               <button
@@ -622,7 +678,7 @@ export function MemoStream({
                 aria-selected={isActive}
                 onClick={() => handleTabChange(id)}
                 className={cn(
-                  'flex min-h-10 shrink-0 snap-start items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium transition-[background-color,border-color,color,transform] duration-150 active:scale-95',
+                  'flex min-h-10 shrink-0 snap-start items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium transition-[background-color,border-color,color,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50 active:scale-95',
                   isActive
                     ? activeTone
                     : 'border-lumos-line bg-lumos-surface/80 text-zinc-400 hover:text-zinc-200 active:bg-lumos-elevated',
@@ -649,8 +705,10 @@ export function MemoStream({
       ) : filteredMemos.length === 0 ? (
         <EmptyStream
           tab={tab}
+          hasAnyMemo={aliveMemos.length > 0}
           hasTagFilter={Boolean(selectedTag)}
           hasSearchOrDateFilter={Boolean(searchQuery.trim() || hasDateFilter)}
+          onResetAllFilters={resetAllFilters}
         />
       ) : (
         <div className="space-y-2.5">

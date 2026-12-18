@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type {
   CalendarEventItem,
@@ -139,9 +139,9 @@ export function DesktopDayInspector({
               haptic(6);
               onSelectOccurrence(null);
             }}
-            className="text-[11px] font-medium text-zinc-400 hover:text-lumos-accent"
+            className="text-[11px] font-medium text-zinc-400 hover:text-lumos-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50 rounded"
           >
-            ← Jadwal hari ini
+            ← Daftar jadwal
           </button>
           <button
             type="button"
@@ -264,16 +264,16 @@ export function DesktopDayInspector({
                   haptic(8);
                   setConfirmDelete(true);
                 }}
-                className="flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-medium text-rose-300 transition-colors hover:bg-rose-500/20 active:scale-95"
+                className="flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-red-500/35 bg-red-500/10 px-3 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400/50 active:scale-95"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>Hapus</span>
               </button>
             </div>
           ) : (
-            <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3">
-              <p className="flex items-center gap-1.5 text-xs font-semibold text-rose-200">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+            <div className="rounded-xl border border-red-500/35 bg-red-500/10 p-3">
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-red-200">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-400" />
                 {recurring ? 'Hapus jadwal berulang?' : 'Hapus jadwal ini?'}
               </p>
               <div className="mt-2.5 flex flex-col gap-1.5">
@@ -291,7 +291,7 @@ export function DesktopDayInspector({
                   type="button"
                   disabled={deleting}
                   onClick={() => void runDeleteAll()}
-                  className="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-rose-500 px-3 text-xs font-semibold text-white hover:bg-rose-400 disabled:opacity-60"
+                  className="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-red-500 px-3 text-xs font-semibold text-white hover:bg-red-400 disabled:opacity-60"
                 >
                   {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   {recurring ? 'Hapus semua rangkaian' : 'Ya, hapus permanen'}
@@ -516,6 +516,13 @@ export function EventModalSheet({
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const formBodyRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (errorMsg && formBodyRef.current) {
+      formBodyRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [errorMsg]);
 
   const isDirty = useMemo(() => {
     if (mode === 'view') return false;
@@ -715,6 +722,7 @@ export function EventModalSheet({
       <div
         role="dialog"
         aria-modal="true"
+        aria-labelledby="event-view-title"
         onClick={handleBackdropClose}
         className="fixed inset-0 z-50 flex items-end justify-center overscroll-contain bg-black/65 backdrop-blur-sm animate-fade-in sm:items-center sm:p-4"
       >
@@ -728,7 +736,9 @@ export function EventModalSheet({
             <div className="flex items-start gap-2.5">
               <span className={cn('mt-1 h-7 w-1.5 shrink-0 rounded-full', swatch.bar)} />
               <div>
-                <h3 className="text-base font-semibold text-zinc-100">{ev.title}</h3>
+                <h3 id="event-view-title" className="text-base font-semibold text-zinc-100">
+                  {ev.title}
+                </h3>
                 <p className="mt-0.5 text-xs text-zinc-400">
                   {formatFullDateId(occurrence.occurrenceDate)}
                 </p>
@@ -845,16 +855,16 @@ export function EventModalSheet({
                     haptic(8);
                     setConfirmDelete(true);
                   }}
-                  className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 text-sm font-medium text-rose-300 active:scale-95"
+                  className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-red-500/35 bg-red-500/10 px-4 text-sm font-medium text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400/50 active:scale-95"
                 >
                   <Trash2 className="h-4 w-4" />
                   Hapus
                 </button>
               </div>
             ) : (
-              <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5">
-                <p className="flex items-center gap-1.5 text-xs font-semibold text-rose-200">
-                  <AlertTriangle className="h-4 w-4 text-rose-400" />
+              <div className="rounded-2xl border border-red-500/35 bg-red-500/10 p-3.5">
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-red-200">
+                  <AlertTriangle className="h-4 w-4 text-red-400" />
                   {recurring ? 'Hapus jadwal berulang ini?' : 'Yakin hapus jadwal ini?'}
                 </p>
                 <div className="mt-3 flex flex-col gap-2">
@@ -872,7 +882,7 @@ export function EventModalSheet({
                     type="button"
                     disabled={saving}
                     onClick={() => void handleDeleteAllClick()}
-                    className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-rose-500 px-3 text-xs font-semibold text-white"
+                    className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-red-500 px-3 text-xs font-semibold text-white hover:bg-red-400"
                   >
                     {saving && <Loader2 className="h-4 w-4 animate-spin" />}
                     {recurring ? 'Hapus semua rangkaian' : 'Ya, hapus jadwal'}
@@ -904,6 +914,7 @@ export function EventModalSheet({
     <div
       role="dialog"
       aria-modal="true"
+      aria-labelledby="event-form-title"
       onClick={handleBackdropClose}
       className="fixed inset-0 z-50 flex items-end justify-center overscroll-contain bg-black/65 backdrop-blur-sm animate-fade-in sm:items-center sm:p-4"
     >
@@ -916,7 +927,7 @@ export function EventModalSheet({
 
         {/* Header */}
         <div className="flex items-center justify-between border-b border-lumos-line/60 px-5 py-3.5">
-          <h3 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+          <h3 id="event-form-title" className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
             <CalendarIcon className="h-4 w-4 text-lumos-accent" />
             <span>{mode === 'edit' ? 'Edit Jadwal' : 'Jadwal Baru'}</span>
           </h3>
@@ -931,17 +942,26 @@ export function EventModalSheet({
         </div>
 
         {/* Scrollable Form Body */}
-        <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 text-xs">
+        <div
+          ref={formBodyRef}
+          className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 text-xs"
+        >
           {errorMsg && (
-            <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+            <div
+              role="alert"
+              className="rounded-xl border border-red-500/35 bg-red-500/10 px-3 py-2 text-xs text-red-200"
+            >
               {errorMsg}
             </div>
           )}
 
           {/* Title */}
           <div>
-            <label className="block text-[11px] font-medium text-zinc-400">Judul Kegiatan</label>
+            <label htmlFor="event-title-input" className="block text-[11px] font-medium text-zinc-400">
+              Judul Kegiatan
+            </label>
             <input
+              id="event-title-input"
               type="text"
               required
               autoFocus
@@ -955,11 +975,14 @@ export function EventModalSheet({
           {/* All-day Toggle & Date/Time Inputs */}
           <div className="rounded-2xl border border-lumos-line/70 bg-lumos-elevated/40 p-3.5 space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-zinc-200">Seharian penuh</span>
+              <span id="event-allday-label" className="text-xs font-medium text-zinc-200">
+                Seharian penuh
+              </span>
               <button
                 type="button"
                 role="switch"
                 aria-checked={allDay}
+                aria-labelledby="event-allday-label"
                 onClick={() => {
                   haptic(6);
                   const next = !allDay;
@@ -990,8 +1013,11 @@ export function EventModalSheet({
             {allDay ? (
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <div>
-                  <label className="block text-[11px] text-zinc-400">Tanggal Mulai</label>
+                  <label htmlFor="event-start-date-allday" className="block text-[11px] text-zinc-400">
+                    Tanggal Mulai
+                  </label>
                   <input
+                    id="event-start-date-allday"
                     type="date"
                     required
                     value={startDate}
@@ -1000,10 +1026,11 @@ export function EventModalSheet({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-zinc-400">
+                  <label htmlFor="event-end-date-allday" className="block text-[11px] text-zinc-400">
                     Tanggal Selesai (Opsional)
                   </label>
                   <input
+                    id="event-end-date-allday"
                     type="date"
                     min={startDate}
                     value={endDate}
@@ -1015,8 +1042,11 @@ export function EventModalSheet({
             ) : (
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 <div>
-                  <label className="block text-[11px] text-zinc-400">Tanggal</label>
+                  <label htmlFor="event-start-date-timed" className="block text-[11px] text-zinc-400">
+                    Tanggal
+                  </label>
                   <input
+                    id="event-start-date-timed"
                     type="date"
                     required
                     value={startDate}
@@ -1025,8 +1055,11 @@ export function EventModalSheet({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-zinc-400">Jam Mulai</label>
+                  <label htmlFor="event-start-time" className="block text-[11px] text-zinc-400">
+                    Jam Mulai
+                  </label>
                   <input
+                    id="event-start-time"
                     type="time"
                     required
                     value={startTime}
@@ -1043,8 +1076,11 @@ export function EventModalSheet({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-zinc-400">Jam Selesai</label>
+                  <label htmlFor="event-end-time" className="block text-[11px] text-zinc-400">
+                    Jam Selesai
+                  </label>
                   <input
+                    id="event-end-time"
                     type="time"
                     value={endTime}
                     onChange={(e) => setEndTime(e.target.value)}
@@ -1165,10 +1201,11 @@ export function EventModalSheet({
             {freq !== 'none' && (
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-[11px] text-zinc-400">
+                  <label htmlFor="event-interval-input" className="block text-[11px] text-zinc-400">
                     Interval (tiap N {freq === 'weekly' ? 'minggu' : freq === 'monthly' ? 'bulan' : 'tahun'})
                   </label>
                   <input
+                    id="event-interval-input"
                     type="number"
                     min={1}
                     max={12}
@@ -1178,10 +1215,11 @@ export function EventModalSheet({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-zinc-400">
+                  <label htmlFor="event-until-input" className="block text-[11px] text-zinc-400">
                     Berakhir Tgl (Opsional)
                   </label>
                   <input
+                    id="event-until-input"
                     type="date"
                     min={startDate}
                     value={until}
@@ -1207,7 +1245,7 @@ export function EventModalSheet({
                     haptic(6);
                     setReminderOffsets([]);
                   }}
-                  className="text-[10.5px] font-medium text-zinc-400 hover:text-rose-300"
+                  className="text-[10.5px] font-medium text-zinc-400 hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400/50 rounded"
                 >
                   Matikan
                 </button>
@@ -1252,8 +1290,11 @@ export function EventModalSheet({
 
             {allDay && reminderOffsets.length > 0 && (
               <div className="flex items-center gap-2 pt-0.5">
-                <span className="shrink-0 text-[11px] text-zinc-400">Jam WIB:</span>
+                <label htmlFor="event-reminder-time" className="shrink-0 text-[11px] text-zinc-400">
+                  Jam WIB:
+                </label>
                 <input
+                  id="event-reminder-time"
                   type="time"
                   value={reminderTime}
                   onChange={(e) => setReminderTime(e.target.value)}
@@ -1266,10 +1307,11 @@ export function EventModalSheet({
           {/* Location & Description */}
           <div className="space-y-3">
             <div>
-              <label className="block text-[11px] font-medium text-zinc-400">
+              <label htmlFor="event-location-input" className="block text-[11px] font-medium text-zinc-400">
                 Lokasi (Opsional)
               </label>
               <input
+                id="event-location-input"
                 type="text"
                 placeholder="Misal: Ruang B204, Zoom, Lab Komputer..."
                 value={location}
@@ -1279,10 +1321,11 @@ export function EventModalSheet({
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-zinc-400">
+              <label htmlFor="event-desc-input" className="block text-[11px] font-medium text-zinc-400">
                 Catatan / Deskripsi (Opsional)
               </label>
               <textarea
+                id="event-desc-input"
                 rows={2}
                 placeholder="Detail materi, link rapat, atau pengingat tambahan..."
                 value={description}

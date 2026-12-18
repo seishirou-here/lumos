@@ -148,7 +148,7 @@ export function CalendarSidebar({
                       ? 'bg-lumos-accent/20 text-lumos-accent ring-1 ring-lumos-accent/50'
                       : inMonth
                         ? 'text-zinc-300 hover:bg-lumos-elevated hover:text-zinc-100'
-                        : 'text-zinc-600 hover:bg-lumos-elevated/60 hover:text-zinc-400',
+                        : 'text-zinc-500 hover:bg-lumos-elevated/60 hover:text-zinc-300',
                 )}
               >
                 <span className="leading-none">{parts.day}</span>
@@ -176,7 +176,7 @@ export function CalendarSidebar({
             haptic(6);
             setTagsOpen((v) => !v);
           }}
-          className="flex min-h-9 w-full items-center justify-between gap-2 rounded-xl px-2 text-left transition-colors hover:bg-lumos-elevated/60"
+          className="flex min-h-9 w-full items-center justify-between gap-2 rounded-xl px-2 text-left transition-colors hover:bg-lumos-elevated/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50"
         >
           <span className="flex min-w-0 items-center gap-2">
             <Tag className="h-3.5 w-3.5 shrink-0 text-lumos-accent" />

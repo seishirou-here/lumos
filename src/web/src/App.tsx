@@ -45,6 +45,7 @@ import {
   updateFirestoreMemoContent,
 } from './lib/firestoreMemos';
 import { showToast } from './lib/toast';
+import { isAnyModalOpen } from './lib/useModalDialog';
 import { cn, createMemoId, extractTags, haptic } from './lib/utils';
 
 type WorkspaceTab = 'today' | 'stream' | 'calendar';
@@ -364,6 +365,59 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
+  // Global keyboard shortcuts (ignored inside inputs or while a modal dialog is open)
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (isAnyModalOpen()) return;
+      const target = event.target;
+      if (target instanceof HTMLElement) {
+        const tag = target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) {
+          return;
+        }
+      }
+
+      if (event.key === '1') {
+        event.preventDefault();
+        switchTab('today');
+      } else if (event.key === '2') {
+        event.preventDefault();
+        switchTab('stream');
+      } else if (event.key === '3') {
+        event.preventDefault();
+        switchTab('calendar');
+      } else if (event.key === '/') {
+        event.preventDefault();
+        if (activeTab === 'calendar') {
+          document.getElementById('calendar-search-input')?.focus();
+        } else if (activeTab === 'stream') {
+          document.getElementById('memo-search-input')?.focus();
+        } else {
+          switchTab('stream');
+          window.setTimeout(() => {
+            document.getElementById('memo-search-input')?.focus();
+          }, 60);
+        }
+      } else if (event.key.toLowerCase() === 'n') {
+        event.preventDefault();
+        if (activeTab === 'today') {
+          document.getElementById('today-quick-dump')?.focus();
+        } else if (activeTab === 'stream') {
+          document.getElementById('memo-composer')?.focus();
+        } else {
+          setPendingCalendarDraft({
+            date: calendarViewState.selectedDate,
+            allDay: true,
+          });
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeTab, switchTab, calendarViewState.selectedDate]);
+
   const availableComposerTags = useMemo(() => {
     const tagSet = new Set<string>(['agy']);
     for (const memo of memos) {
@@ -426,7 +480,7 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
         />
 
         {syncError && (
-          <div className="mb-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+          <div role="alert" className="mb-3 rounded-xl border border-red-500/35 bg-red-500/10 px-3 py-2 text-xs text-red-200">
             Firestore error: {syncError}
           </div>
         )}
@@ -456,7 +510,7 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
                   switchTab(id);
                 }}
                 className={cn(
-                  'flex min-h-11 items-center justify-center gap-1.5 rounded-xl border text-[13px] font-medium transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] sm:text-sm',
+                  'flex min-h-11 items-center justify-center gap-1.5 rounded-xl border text-[13px] font-medium transition-[background-color,border-color,color,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50 active:scale-[0.97] sm:text-sm',
                   isActive
                     ? 'border-lumos-accent/30 bg-lumos-accent/15 text-lumos-accent shadow-sm'
                     : 'border-transparent text-zinc-400 hover:text-zinc-200 active:bg-lumos-elevated',

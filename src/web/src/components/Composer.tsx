@@ -395,8 +395,8 @@ export function Composer({ onSubmit, availableTags = [] }: ComposerProps) {
           </div>
         </div>
 
-        <div className="mt-2 hidden items-center justify-between gap-4 px-1 text-[11px] text-zinc-500 sm:flex">
-          <span>Offline-first · tersimpan di perangkat</span>
+        <div className="mt-2 hidden items-center justify-between gap-4 px-1 text-[11px] text-zinc-400 sm:flex">
+          <span>Offline-first · tersinkronisasi ke Cloud</span>
           <span className={cn('tabular-nums', nearLimit && 'font-medium text-lumos-accent')}>
             {value.length}/{MAX_LENGTH}
           </span>

@@ -15,7 +15,7 @@ import {
   Table2,
   X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   filterEventsForExport,
@@ -153,6 +153,17 @@ export function ExportScheduleSheet({
   const [formatId, setFormatId] = useState<ExportFormatId>('ics');
   const [mdStyle, setMdStyle] = useState<MarkdownStyle>('checklist');
   const [copiedState, setCopiedState] = useState<'idle' | 'copied'>('idle');
+  const didSyncHydratedRef = useRef(false);
+
+  // Once Firestore tags finish hydrating, re-sync the safe preset so any custom private tags are excluded
+  useEffect(() => {
+    if (!tagsHydrated || didSyncHydratedRef.current) return;
+    didSyncHydratedRef.current = true;
+    if (preset === 'safe') {
+      setSelectedTagIds(nonPrivateTagIds);
+      setExcludePrivateTags(true);
+    }
+  }, [tagsHydrated, preset, nonPrivateTagIds]);
 
   useModalDialog({ open: true, onClose });
 
@@ -457,11 +468,36 @@ export function ExportScheduleSheet({
 
           {/* Tag Checklist + Privacy Switches */}
           <div className="rounded-2xl border border-lumos-line/70 bg-lumos-elevated/40 p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-medium text-zinc-300">
                 Tag yang di-export ({selectedTagIds.length}/{tags.length})
               </span>
-              <span className="text-[10px] text-zinc-500">Double-click = pilih 1 tag saja</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic(6);
+                    setSelectedTagIds(allTagIds);
+                    setPreset('custom');
+                    setExcludePrivateTags(!hasPrivateTagSelected(allTagIds, tags));
+                  }}
+                  className="min-h-7 rounded-lg border border-lumos-line bg-lumos-surface/80 px-2.5 text-[10.5px] font-medium text-zinc-300 transition-colors hover:border-lumos-accent/40 hover:text-lumos-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50"
+                >
+                  Pilih semua
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic(6);
+                    setSelectedTagIds([]);
+                    setPreset('custom');
+                    setExcludePrivateTags(true);
+                  }}
+                  className="min-h-7 rounded-lg border border-lumos-line bg-lumos-surface/80 px-2.5 text-[10.5px] font-medium text-zinc-400 transition-colors hover:border-lumos-line-strong hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50"
+                >
+                  Bersihkan
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-wrap gap-1.5">
@@ -470,22 +506,37 @@ export function ExportScheduleSheet({
                 const selected = selectedTagIds.includes(tag.id);
                 const priv = isTagPrivate(tag);
                 return (
-                  <button
+                  <div
                     key={tag.id}
-                    type="button"
-                    onClick={() => toggleTagSelection(tag)}
-                    onDoubleClick={() => selectOnlyTag(tag)}
                     className={cn(
-                      'flex min-h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-all active:scale-95',
+                      'inline-flex min-h-9 items-stretch overflow-hidden rounded-xl border transition-all',
                       selected
                         ? sw.chipActive
-                        : 'border-lumos-line bg-lumos-surface/80 text-zinc-400 hover:text-zinc-200',
+                        : 'border-lumos-line bg-lumos-surface/80 text-zinc-400',
                     )}
                   >
-                    <span className={cn('h-2 w-2 rounded-full', sw.dot)} />
-                    <span>#{tag.name}</span>
-                    {priv && <Lock className="h-3 w-3 text-amber-300/90" aria-label="Privat" />}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleTagSelection(tag)}
+                      aria-pressed={selected}
+                      className="flex items-center gap-1.5 px-2.5 text-xs font-medium transition-colors hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-lumos-accent/60 active:scale-95"
+                    >
+                      <span className={cn('h-2 w-2 rounded-full', sw.dot)} />
+                      <span>#{tag.name}</span>
+                      {priv && <Lock className="h-3 w-3 text-amber-300/90" aria-label="Privat" />}
+                    </button>
+                    {tags.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => selectOnlyTag(tag)}
+                        aria-label={`Pilih hanya #${tag.name}`}
+                        title={`Pilih hanya #${tag.name}`}
+                        className="border-l border-current/20 px-2 text-[10px] font-semibold opacity-75 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-lumos-accent/60 active:scale-95"
+                      >
+                        Hanya ini
+                      </button>
+                    )}
+                  </div>
                 );
               })}
             </div>

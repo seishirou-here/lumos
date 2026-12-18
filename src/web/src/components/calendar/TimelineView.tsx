@@ -44,6 +44,8 @@ export interface TimelineViewProps {
   tagMap: Map<string, CalendarTagItem>;
   hiddenTagIds: Set<string>;
   searchQuery: string;
+  hasActiveFilters?: boolean;
+  onResetFilters?: () => void;
   onSelectOccurrence: (occ: CalendarOccurrence) => void;
   onEditEvent: (event: CalendarEventItem) => void;
   onCreateEvent: (defaultTagId?: string) => void;
@@ -94,6 +96,8 @@ export function TimelineView({
   tagMap,
   hiddenTagIds,
   searchQuery,
+  hasActiveFilters = false,
+  onResetFilters,
   onSelectOccurrence,
   onEditEvent,
   onCreateEvent,
@@ -729,14 +733,15 @@ export function TimelineView({
       {/* ── COLLAPSIBLE RECURRING SERIES TRAY (Anti-Spam Rollup!) ─────── */}
       {rollupRecurring && frequentRecurringSeries.length > 0 && (
         <div className="rounded-2xl border border-lumos-line/70 bg-lumos-surface/80 p-3.5 shadow-panel backdrop-blur-xl">
-          <button
-            type="button"
-            onClick={() => {
-              haptic(6);
-              setRecurringTrayOpen((v) => !v);
-            }}
-            className="flex w-full items-center justify-between gap-2 text-left"
-          >
+            <button
+              type="button"
+              aria-expanded={recurringTrayOpen}
+              onClick={() => {
+                haptic(6);
+                setRecurringTrayOpen((v) => !v);
+              }}
+              className="flex w-full items-center justify-between gap-2 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50"
+            >
             <span className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
               <Repeat className="h-3.5 w-3.5 text-lumos-accent" />
               <span>Jadwal Rutin Aktif (Mingguan / Bulanan)</span>
@@ -798,11 +803,12 @@ export function TimelineView({
         <div className="rounded-2xl border border-lumos-line/60 bg-lumos-surface/65 p-3 backdrop-blur-xl">
           <button
             type="button"
+            aria-expanded={showPast}
             onClick={() => {
               haptic(6);
               setShowPast((v) => !v);
             }}
-            className="flex min-h-9 w-full items-center justify-between gap-2 rounded-xl px-1 text-left text-xs font-medium text-zinc-400 hover:text-zinc-200"
+            className="flex min-h-9 w-full items-center justify-between gap-2 rounded-xl px-1 text-left text-xs font-medium text-zinc-400 hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50"
           >
             <span className="flex items-center gap-2">
               <History className="h-3.5 w-3.5" />
@@ -838,16 +844,32 @@ export function TimelineView({
       {upcomingOccurrences.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-lumos-line/85 bg-lumos-surface/50 px-6 py-12 text-center">
           <p className="text-sm font-semibold text-zinc-200">
-            {rollupRecurring && frequentRecurringSeries.length > 0
-              ? 'Semua agenda mendatang berupa jadwal rutin di atas'
-              : 'Belum ada milestone di timeline ini'}
+            {hasActiveFilters
+              ? 'Tidak ada jadwal yang cocok'
+              : rollupRecurring && frequentRecurringSeries.length > 0
+                ? 'Semua agenda mendatang berupa jadwal rutin di atas'
+                : 'Belum ada milestone di timeline ini'}
           </p>
           <p className="mt-1 text-xs text-zinc-400">
-            {rollupRecurring && frequentRecurringSeries.length > 0
-              ? 'Matikan "Ringkas Rutin" jika ingin melihat seluruh tanggal berulang di rel timeline.'
-              : 'Tambahkan jadwal, deadline, atau libur tahunan agar muncul rapi di sini.'}
+            {hasActiveFilters
+              ? 'Coba ubah kata kunci pencarian atau reset filter tag di atas.'
+              : rollupRecurring && frequentRecurringSeries.length > 0
+                ? 'Matikan "Ringkas Rutin" jika ingin melihat seluruh tanggal berulang di rel timeline.'
+                : 'Tambahkan jadwal, deadline, atau libur tahunan agar muncul rapi di sini.'}
           </p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+            {hasActiveFilters && onResetFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  haptic(6);
+                  onResetFilters();
+                }}
+                className="min-h-10 rounded-xl border border-lumos-line bg-lumos-elevated px-3.5 text-xs font-medium text-zinc-200 transition-colors hover:border-lumos-accent/40 hover:text-lumos-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50"
+              >
+                Reset Filter
+              </button>
+            )}
             {rollupRecurring && frequentRecurringSeries.length > 0 && (
               <button
                 type="button"
@@ -855,7 +877,7 @@ export function TimelineView({
                   haptic(6);
                   setRollupRecurring(false);
                 }}
-                className="min-h-10 rounded-xl border border-lumos-line bg-lumos-elevated px-3.5 text-xs font-medium text-zinc-200"
+                className="min-h-10 rounded-xl border border-lumos-line bg-lumos-elevated px-3.5 text-xs font-medium text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50"
               >
                 Tampilkan semua tanggal rutin
               </button>
@@ -866,7 +888,7 @@ export function TimelineView({
                 haptic(8);
                 onCreateEvent(scope === 'global' ? undefined : scope);
               }}
-              className="flex min-h-10 items-center gap-1.5 rounded-xl bg-lumos-accent px-4 text-xs font-semibold text-lumos-accent-ink active:scale-95"
+              className="flex min-h-10 items-center gap-1.5 rounded-xl bg-lumos-accent px-4 text-xs font-semibold text-lumos-accent-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/60 active:scale-95"
             >
               <Plus className="h-4 w-4" />
               Tambah Jadwal
@@ -888,8 +910,9 @@ export function TimelineView({
               >
                 <button
                   type="button"
+                  aria-expanded={!isCollapsed}
                   onClick={() => toggleTagLane(lane.key)}
-                  className="flex w-full items-center justify-between gap-2 border-b border-lumos-line/50 bg-lumos-elevated/45 px-4 py-3 text-left"
+                  className="flex w-full items-center justify-between gap-2 border-b border-lumos-line/50 bg-lumos-elevated/45 px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-lumos-accent/50"
                 >
                   <div className="flex items-center gap-2.5">
                     <span className={cn('h-3 w-3 rounded-full', sw.dot)} />
@@ -933,8 +956,9 @@ export function TimelineView({
               >
                 <button
                   type="button"
+                  aria-expanded={!isCollapsed}
                   onClick={() => toggleMonth(bucket.monthKey)}
-                  className="flex w-full items-center justify-between gap-2 border-b border-lumos-line/50 bg-lumos-elevated/45 px-4 py-2.5 text-left transition-colors hover:bg-lumos-elevated/70"
+                  className="flex w-full items-center justify-between gap-2 border-b border-lumos-line/50 bg-lumos-elevated/45 px-4 py-2.5 text-left transition-colors hover:bg-lumos-elevated/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-lumos-accent/50"
                 >
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-semibold uppercase tracking-[0.1em] text-zinc-200">

@@ -19,6 +19,8 @@ interface AgendaViewProps {
   todayStr: string;
   occurrences: CalendarOccurrence[];
   tagMap: Map<string, CalendarTagItem>;
+  hasActiveFilters?: boolean;
+  onResetFilters?: () => void;
   onSelectOccurrence: (occ: CalendarOccurrence) => void;
   onCreateAtDate: (dateStr: string) => void;
 }
@@ -29,6 +31,8 @@ export function AgendaView({
   todayStr,
   occurrences,
   tagMap,
+  hasActiveFilters = false,
+  onResetFilters,
   onSelectOccurrence,
   onCreateAtDate,
 }: AgendaViewProps) {
@@ -47,21 +51,39 @@ export function AgendaView({
         <div className="mb-3 grid h-12 w-12 place-items-center rounded-2xl border border-lumos-accent/25 bg-lumos-accent/10 text-lumos-accent">
           <CalendarDays className="h-5 w-5" />
         </div>
-        <p className="text-sm font-semibold text-zinc-200">Agenda masih lapang</p>
-        <p className="mt-1 max-w-[30ch] text-xs leading-relaxed text-zinc-400">
-          Tidak ada jadwal dalam rentang 35 hari dari periode ini.
+        <p className="text-sm font-semibold text-zinc-200">
+          {hasActiveFilters ? 'Tidak ada jadwal yang cocok' : 'Agenda masih lapang'}
         </p>
-        <button
-          type="button"
-          onClick={() => {
-            haptic(8);
-            onCreateAtDate(todayStr);
-          }}
-          className="mt-4 flex min-h-10 items-center gap-1.5 rounded-xl bg-lumos-accent px-4 text-xs font-semibold text-lumos-accent-ink transition-colors hover:bg-lumos-accent-soft active:scale-95"
-        >
-          <Plus className="h-4 w-4" />
-          Tambah Jadwal Baru
-        </button>
+        <p className="mt-1 max-w-[30ch] text-xs leading-relaxed text-zinc-400">
+          {hasActiveFilters
+            ? 'Coba ubah pencarian atau reset filter tag di atas.'
+            : 'Tidak ada jadwal dalam rentang 35 hari dari periode ini.'}
+        </p>
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+          {hasActiveFilters && onResetFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                haptic(6);
+                onResetFilters();
+              }}
+              className="flex min-h-10 items-center gap-1.5 rounded-xl border border-lumos-line bg-lumos-elevated px-4 text-xs font-medium text-zinc-200 transition-colors hover:border-lumos-accent/40 hover:text-lumos-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50 active:scale-95"
+            >
+              Reset Filter
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              haptic(8);
+              onCreateAtDate(todayStr);
+            }}
+            className="flex min-h-10 items-center gap-1.5 rounded-xl bg-lumos-accent px-4 text-xs font-semibold text-lumos-accent-ink transition-colors hover:bg-lumos-accent-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/60 active:scale-95"
+          >
+            <Plus className="h-4 w-4" />
+            Tambah Jadwal Baru
+          </button>
+        </div>
       </div>
     );
   }

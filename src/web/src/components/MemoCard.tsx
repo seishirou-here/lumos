@@ -108,7 +108,7 @@ const STATUS_META: Record<
   failed: {
     label: 'Failed',
     hint: 'Sinkronisasi terakhir gagal. Akan dicoba lagi.',
-    pill: 'border-rose-500/20 bg-rose-500/10 text-rose-300',
+    pill: 'border-red-500/25 bg-red-500/10 text-red-300',
     Icon: AlertTriangle,
   },
 };
@@ -298,7 +298,7 @@ function CopyButton({ content }: { content: string }) {
         copied
           ? 'border-lumos-accent/30 bg-lumos-accent/10 text-lumos-accent'
           : state === 'failed'
-            ? 'text-rose-300'
+            ? 'text-red-300'
             : 'text-zinc-500 hover:border-lumos-line hover:bg-lumos-elevated hover:text-zinc-100',
       )}
     >
@@ -541,7 +541,7 @@ export function MemoCard({
         isEditing
           ? 'border-lumos-accent/45 bg-lumos-surface/95 ring-1 ring-lumos-accent/20'
           : isTrash
-            ? 'border-rose-500/20 bg-lumos-surface/40 hover:border-rose-500/30'
+            ? 'border-red-500/25 bg-lumos-surface/40 hover:border-red-500/35'
             : isCompleted
               ? 'border-emerald-500/20 bg-lumos-surface/40 hover:border-emerald-500/30'
               : isPinned
@@ -590,7 +590,7 @@ export function MemoCard({
           {isTrash ? (
             <span
               title="Memo akan terhapus otomatis selamanya setelah 30 hari di Sampah"
-              className="rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[9.5px] font-semibold text-rose-300"
+              className="rounded-full border border-red-500/35 bg-red-500/10 px-2 py-0.5 text-[9.5px] font-semibold text-red-300"
             >
               Sampah · {daysLeft} hari lagi
             </span>
@@ -889,7 +889,7 @@ export function MemoCard({
                 onClick={() => !isTrash && onSelectTag?.(tag.toLowerCase())}
                 disabled={isTrash}
                 className={cn(
-                  'rounded-md border px-1.5 py-0.5 text-[10px] font-medium transition-colors duration-200 focus:outline-none',
+                  'rounded-md border px-1.5 py-0.5 text-[10px] font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50',
                   isTrash
                     ? 'border-lumos-line/50 bg-lumos-surface/40 text-zinc-500 cursor-default'
                     : isTagActive

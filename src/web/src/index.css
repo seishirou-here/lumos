@@ -81,9 +81,32 @@
   }
 
   @supports (scrollbar-color: auto) {
-    html {
-      scrollbar-color: rgb(var(--lumos-line-strong)) rgb(var(--lumos-bg));
+    html,
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: rgb(var(--lumos-line-strong)) transparent;
     }
+  }
+
+  /* Sleek thin dark scrollbars for Chromium / Windows */
+  *::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: rgb(var(--lumos-line-strong) / 0.85);
+    border-radius: 9999px;
+    border: 1.5px solid transparent;
+    background-clip: content-box;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: rgb(var(--lumos-accent) / 0.55);
   }
 }
 

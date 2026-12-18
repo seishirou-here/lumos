@@ -111,8 +111,20 @@ export function AuthGate({ children }: AuthGateProps) {
       try {
         await signInWithGoogle();
       } catch (error: unknown) {
-        const message =
-          error instanceof Error ? error.message : 'Gagal login dengan Google. Coba lagi.';
+        const code =
+          typeof error === 'object' && error !== null && 'code' in error
+            ? String((error as { code?: unknown }).code ?? '')
+            : '';
+        let message = 'Gagal login dengan Google. Coba lagi.';
+        if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+          message = 'Jendela login Google ditutup sebelum selesai. Klik masuk jika ingin mencoba lagi.';
+        } else if (code === 'auth/popup-blocked') {
+          message = 'Popup login diblokir browser. Izinkan popup untuk situs ini lalu coba lagi.';
+        } else if (code === 'auth/network-request-failed') {
+          message = 'Koneksi internet bermasalah. Periksa jaringan lalu coba lagi.';
+        } else if (error instanceof Error && error.message) {
+          message = error.message;
+        }
         setErrorMessage(message);
       } finally {
         setSigningIn(false);
@@ -138,8 +150,8 @@ export function AuthGate({ children }: AuthGateProps) {
           </p>
 
           {errorMessage && (
-            <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-left text-xs text-rose-200">
-              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+            <div role="alert" className="mt-4 flex items-start gap-2 rounded-xl border border-red-500/35 bg-red-500/10 p-3 text-left text-xs text-red-200">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
               <span>{errorMessage}</span>
             </div>
           )}

@@ -107,11 +107,16 @@ export function TimeGrid({
 
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) {
-      // Auto-scroll smoothly to 07:00
+    if (!el) return;
+    if (dates.includes(todayStr)) {
+      const targetHour = Math.max(0, nowMinutes / 60 - 1);
+      el.scrollTop = Math.max(0, targetHour * HOUR_HEIGHT - 12);
+    } else {
       el.scrollTop = 7 * HOUR_HEIGHT - 16;
     }
-  }, [dates.length]);
+    // Re-scroll only when view date count / today presence changes, not every minute tick
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dates.length, dates.includes(todayStr)]);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -131,100 +136,108 @@ export function TimeGrid({
   );
 
   const isWeek = dates.length > 1;
+  const showsToday = dates.includes(todayStr);
+  const nowTimeLabel = `${String(Math.floor(nowMinutes / 60)).padStart(2, '0')}:${String(nowMinutes % 60).padStart(2, '0')}`;
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-lumos-line/70 bg-lumos-surface/85 shadow-panel backdrop-blur-xl">
-      {/* Day Header Row */}
-      <div className="grid border-b border-lumos-line/60 bg-lumos-elevated/45" style={{ gridTemplateColumns: `56px repeat(${dates.length}, minmax(0, 1fr))` }}>
-        <div className="flex items-center justify-center border-r border-lumos-line/45 text-[10px] font-medium text-zinc-500">
-          WIB
-        </div>
-        {dates.map((dateStr) => {
-          const parts = parseDateOnly(dateStr);
-          const isToday = dateStr === todayStr;
-          const weekdayLabel =
-            WEEKDAY_SHORT_ID[new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay()];
-
-          return (
-            <div
-              key={dateStr}
-              className={cn(
-                'flex flex-col items-center justify-center border-r border-lumos-line/40 py-2.5 last:border-r-0',
-                isToday && 'bg-lumos-accent/[0.06]',
-              )}
-            >
-              <span
-                className={cn(
-                  'text-[10px] font-semibold uppercase tracking-wider',
-                  isToday ? 'text-lumos-accent' : 'text-zinc-500',
-                )}
-              >
-                {weekdayLabel}
-              </span>
-              <span
-                className={cn(
-                  'mt-1 grid h-7 w-7 place-items-center rounded-full text-xs font-semibold tabular-nums',
-                  isToday
-                    ? 'bg-lumos-accent text-lumos-accent-ink shadow-sm'
-                    : 'text-zinc-200',
-                )}
-              >
-                {parts.day}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Sticky All-Day Tray */}
-      {hasAnyAllDay && (
-        <div
-          className="grid border-b border-lumos-line/60 bg-lumos-surface/95"
-          style={{ gridTemplateColumns: `56px repeat(${dates.length}, minmax(0, 1fr))` }}
-        >
-          <div className="flex items-center justify-center border-r border-lumos-line/45 px-1 py-2 text-[9.5px] font-medium uppercase tracking-wider text-zinc-500">
-            Sehari
-          </div>
-          {dates.map((dateStr) => {
-            const allDayItems = (byDate.get(dateStr) ?? []).filter((o) => o.allDay);
-            return (
-              <div
-                key={dateStr}
-                className="flex flex-col gap-1 border-r border-lumos-line/40 p-1.5 last:border-r-0"
-              >
-                {allDayItems.map((occ) => {
-                  const swatch = resolveEventSwatch(occ.event, tagMap);
-                  return (
-                    <button
-                      key={occ.occurrenceKey}
-                      type="button"
-                      onClick={() => {
-                        haptic(6);
-                        onSelectOccurrence(occ);
-                      }}
-                      className={cn(
-                        'flex items-center gap-1 overflow-hidden rounded-md border px-1.5 py-0.5 text-left text-[11px] font-medium transition-transform hover:brightness-110 active:scale-[0.98]',
-                        swatch.pillBg,
-                        swatch.pillBorder,
-                        swatch.pillText,
-                      )}
-                    >
-                      <span className={cn('h-2.5 w-0.5 shrink-0 rounded-full', swatch.bar)} />
-                      <span className="truncate">{occ.event.title}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Scrollable 24-Hour Time Grid */}
+    <div className="isolate overflow-hidden rounded-2xl border border-lumos-line/70 bg-lumos-surface/85 shadow-panel backdrop-blur-xl">
+      {/* Scrollable container wraps sticky day header + all-day tray + 24h grid so scrollbars never misalign columns */}
       <div
         ref={scrollRef}
-        className="relative max-h-[640px] overflow-y-auto"
+        className="relative max-h-[calc(100dvh-16rem)] overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]"
       >
+        <div className="sticky top-0 z-30 bg-lumos-surface/95 backdrop-blur-md">
+          {/* Day Header Row */}
+          <div
+            className="grid border-b border-lumos-line/60 bg-lumos-elevated/60"
+            style={{ gridTemplateColumns: `56px repeat(${dates.length}, minmax(0, 1fr))` }}
+          >
+            <div className="flex items-center justify-center border-r border-lumos-line/45 text-[10px] font-medium text-zinc-400">
+              WIB
+            </div>
+            {dates.map((dateStr) => {
+              const parts = parseDateOnly(dateStr);
+              const isToday = dateStr === todayStr;
+              const weekdayLabel =
+                WEEKDAY_SHORT_ID[new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay()];
+
+              return (
+                <div
+                  key={dateStr}
+                  className={cn(
+                    'flex flex-col items-center justify-center border-r border-lumos-line/40 py-2.5 last:border-r-0',
+                    isToday && 'bg-lumos-accent/[0.06]',
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'text-[10px] font-semibold uppercase tracking-wider',
+                      isToday ? 'text-lumos-accent' : 'text-zinc-400',
+                    )}
+                  >
+                    {weekdayLabel}
+                  </span>
+                  <span
+                    className={cn(
+                      'mt-1 grid h-7 w-7 place-items-center rounded-full text-xs font-semibold tabular-nums',
+                      isToday
+                        ? 'bg-lumos-accent text-lumos-accent-ink shadow-sm'
+                        : 'text-zinc-200',
+                    )}
+                  >
+                    {parts.day}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Sticky All-Day Tray */}
+          {hasAnyAllDay && (
+            <div
+              className="grid border-b border-lumos-line/60 bg-lumos-surface/95"
+              style={{ gridTemplateColumns: `56px repeat(${dates.length}, minmax(0, 1fr))` }}
+            >
+              <div className="flex items-center justify-center border-r border-lumos-line/45 px-1 py-2 text-[9.5px] font-medium uppercase tracking-wider text-zinc-400">
+                Sehari
+              </div>
+              {dates.map((dateStr) => {
+                const allDayItems = (byDate.get(dateStr) ?? []).filter((o) => o.allDay);
+                return (
+                  <div
+                    key={dateStr}
+                    className="flex flex-col gap-1 border-r border-lumos-line/40 p-1.5 last:border-r-0"
+                  >
+                    {allDayItems.map((occ) => {
+                      const swatch = resolveEventSwatch(occ.event, tagMap);
+                      return (
+                        <button
+                          key={occ.occurrenceKey}
+                          type="button"
+                          onClick={() => {
+                            haptic(6);
+                            onSelectOccurrence(occ);
+                          }}
+                          className={cn(
+                            'flex items-center gap-1 overflow-hidden rounded-md border px-1.5 py-0.5 text-left text-[11px] font-medium transition-transform hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50 active:scale-[0.98]',
+                            swatch.pillBg,
+                            swatch.pillBorder,
+                            swatch.pillText,
+                          )}
+                        >
+                          <span className={cn('h-2.5 w-0.5 shrink-0 rounded-full', swatch.bar)} />
+                          <span className="truncate">{occ.event.title}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* 24-Hour Time Grid */}
         <div
           className="relative grid"
           style={{
@@ -241,12 +254,21 @@ export function TimeGrid({
                 className="absolute inset-x-0 pr-2 text-right"
               >
                 {hour > 0 && (
-                  <span className="-translate-y-2 inline-block text-[10px] font-medium tabular-nums text-zinc-500">
+                  <span className="-translate-y-2 inline-block text-[10px] font-medium tabular-nums text-zinc-400">
                     {String(hour).padStart(2, '0')}:00
                   </span>
                 )}
               </div>
             ))}
+            {showsToday && (
+              <div
+                aria-hidden="true"
+                style={{ top: `${(nowMinutes / 60) * HOUR_HEIGHT}px` }}
+                className="pointer-events-none absolute right-1 z-20 -translate-y-1/2 rounded-md bg-lumos-accent px-1.5 py-0.5 text-[9.5px] font-bold leading-none tabular-nums text-lumos-accent-ink shadow-sm"
+              >
+                {nowTimeLabel}
+              </div>
+            )}
           </div>
 
           {/* Day Columns */}
@@ -263,7 +285,7 @@ export function TimeGrid({
                   isToday && 'bg-lumos-accent/[0.025]',
                 )}
               >
-                {/* Clickable Hour Slots */}
+                {/* Clickable Hour Slots + subtle half-hour hairlines */}
                 {HOURS.map((hour) => (
                   <button
                     key={hour}
@@ -274,8 +296,13 @@ export function TimeGrid({
                     }}
                     aria-label={`Tambah jadwal ${dateStr} jam ${String(hour).padStart(2, '0')}:00`}
                     style={{ top: `${hour * HOUR_HEIGHT}px`, height: `${HOUR_HEIGHT}px` }}
-                    className="absolute inset-x-0 border-b border-lumos-line/35 text-left transition-colors hover:bg-lumos-elevated/45"
-                  />
+                    className="absolute inset-x-0 border-b border-lumos-line/35 text-left transition-colors hover:bg-lumos-elevated/45 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-lumos-accent/55"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-lumos-line/20"
+                    />
+                  </button>
                 ))}
 
                 {/* Current Time Glowing Indicator */}

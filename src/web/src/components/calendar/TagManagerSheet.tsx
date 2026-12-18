@@ -10,7 +10,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
 import { isTagPrivate } from '@shared/exportSchedule';
 import type { CalendarColorKey, CalendarEventItem, CalendarTagItem } from '@shared/types';
@@ -64,6 +64,8 @@ export function TagManagerSheet({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
 
   useModalDialog({ open: true, onClose, disabled: busy });
 
@@ -177,7 +179,7 @@ export function TagManagerSheet({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Kelola Tag Kalender"
+      aria-labelledby="tag-manager-title"
       onClick={onClose}
       className="fixed inset-0 z-[60] flex items-end justify-center overscroll-contain bg-black/65 backdrop-blur-sm animate-fade-in sm:items-center sm:p-4"
     >
@@ -188,7 +190,7 @@ export function TagManagerSheet({
         <div className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-lumos-line-strong sm:hidden" />
 
         <div className="flex items-center justify-between border-b border-lumos-line/60 px-5 py-3.5">
-          <h3 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+          <h3 id="tag-manager-title" className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
             <Tag className="h-4 w-4 text-lumos-accent" />
             <span>Kelola Tag Kalender</span>
           </h3>
@@ -202,7 +204,10 @@ export function TagManagerSheet({
           </button>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 pb-safe sm:pb-5">
+        <div
+          ref={scrollContainerRef}
+          className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 pb-safe sm:pb-5"
+        >
           {/* Create / Edit Tag Form */}
           <form
             onSubmit={(e) => void handleSubmit(e)}
@@ -224,7 +229,12 @@ export function TagManagerSheet({
             </div>
 
             <div>
+              <label htmlFor="tag-name-input" className="sr-only">
+                Nama tag
+              </label>
               <input
+                id="tag-name-input"
+                ref={nameInputRef}
                 type="text"
                 placeholder="Nama tag (misal: libur, organisasi, project)"
                 value={nameInput}
@@ -277,11 +287,11 @@ export function TagManagerSheet({
 
             <div className="flex items-center justify-between gap-2 rounded-xl border border-lumos-line/70 bg-lumos-surface/70 px-3 py-2">
               <div className="min-w-0">
-                <p className="flex items-center gap-1.5 text-[11.5px] font-medium text-zinc-200">
+                <p id="tag-private-label" className="flex items-center gap-1.5 text-[11.5px] font-medium text-zinc-200">
                   <Lock className="h-3 w-3 text-amber-300" />
                   Tag Privat
                 </p>
-                <p className="text-[10px] text-zinc-500">
+                <p className="text-[10px] text-zinc-400">
                   Otomatis dikecualikan pada preset Export &ldquo;Aman di-Share&rdquo;
                 </p>
               </div>
@@ -289,6 +299,7 @@ export function TagManagerSheet({
                 type="button"
                 role="switch"
                 aria-checked={isPrivateInput}
+                aria-labelledby="tag-private-label"
                 onClick={() => {
                   haptic(6);
                   setIsPrivateInput((v) => !v);
@@ -328,7 +339,7 @@ export function TagManagerSheet({
                 'rounded-xl border px-3 py-2 text-xs',
                 feedback.tone === 'ok'
                   ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                  : 'border-rose-500/30 bg-rose-500/10 text-rose-300',
+                  : 'border-red-500/35 bg-red-500/10 text-red-300',
               )}
             >
               {feedback.text}
@@ -378,9 +389,13 @@ export function TagManagerSheet({
                             setColorInput(tag.color);
                             setIsPrivateInput(isTagPrivate(tag));
                             setConfirmDeleteId(null);
+                            scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                            window.requestAnimationFrame(() => {
+                              nameInputRef.current?.focus({ preventScroll: true });
+                            });
                           }}
                           aria-label={`Edit #${tag.name}`}
-                          className="grid h-8 w-8 place-items-center rounded-lg text-zinc-400 hover:bg-lumos-surface hover:text-lumos-accent"
+                          className="grid h-8 w-8 place-items-center rounded-lg text-zinc-400 hover:bg-lumos-surface hover:text-lumos-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50"
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
@@ -391,7 +406,7 @@ export function TagManagerSheet({
                             setConfirmDeleteId(isConfirming ? null : tag.id);
                           }}
                           aria-label={`Hapus #${tag.name}`}
-                          className="grid h-8 w-8 place-items-center rounded-lg text-zinc-400 hover:bg-rose-500/15 hover:text-rose-300"
+                          className="grid h-8 w-8 place-items-center rounded-lg text-zinc-400 hover:bg-red-500/15 hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400/50"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -399,9 +414,9 @@ export function TagManagerSheet({
                     </div>
 
                     {isConfirming && (
-                      <div className="mt-2.5 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5">
-                        <p className="flex items-start gap-1.5 text-[11px] text-rose-200">
-                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+                      <div className="mt-2.5 rounded-lg border border-red-500/35 bg-red-500/10 p-2.5">
+                        <p className="flex items-start gap-1.5 text-[11px] text-red-200">
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-400" />
                           <span>
                             {count > 0
                               ? `Tag #${tag.name} dipakai di ${count} jadwal. Menghapus tag akan melepas label ini dari jadwal terkait.`
@@ -420,7 +435,7 @@ export function TagManagerSheet({
                             type="button"
                             disabled={busy}
                             onClick={() => void handleConfirmDelete(tag.id)}
-                            className="min-h-8 rounded-lg bg-rose-500 px-3 text-[11px] font-semibold text-white hover:bg-rose-400"
+                            className="min-h-8 rounded-lg bg-red-500 px-3 text-[11px] font-semibold text-white hover:bg-red-400"
                           >
                             Ya, Hapus
                           </button>

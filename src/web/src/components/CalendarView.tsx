@@ -182,7 +182,6 @@ export function CalendarView({
     [updateViewState],
   );
 
-  const [mobileTagFilter, setMobileTagFilter] = useState<string>('all');
   const [mobileTagsOpen, setMobileTagsOpen] = useState(false);
 
   // Selection & modal/sheet states
@@ -279,19 +278,14 @@ export function CalendarView({
     onConsumeDeepLink?.();
   }, [deepLinkEventId, deepLinkDate, events, todayStr, onConsumeDeepLink]);
 
-  // Filter base events by tag visibility & search query
+  // Filter base events by unified tag visibility (`hiddenTagIds`) & search query
   const visibleEvents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return events.filter((ev) => {
       const evTags = ev.tags ?? [];
-      // Desktop sidebar checklist visibility
       if (hiddenTagIds.size > 0 && evTags.length > 0) {
         const allHidden = evTags.every((tid) => hiddenTagIds.has(tid));
         if (allHidden) return false;
-      }
-      // Mobile single-chip tag filter
-      if (mobileTagFilter !== 'all') {
-        if (!evTags.includes(mobileTagFilter)) return false;
       }
       if (q) {
         const haystack = [
@@ -306,7 +300,21 @@ export function CalendarView({
       }
       return true;
     });
-  }, [events, hiddenTagIds, mobileTagFilter, searchQuery, tagMap]);
+  }, [events, hiddenTagIds, searchQuery, tagMap]);
+
+  const hasActiveFilters = Boolean(searchQuery.trim()) || hiddenTagIds.size > 0;
+  const visibleTags = useMemo(
+    () => tags.filter((t) => !hiddenTagIds.has(t.id)),
+    [tags, hiddenTagIds],
+  );
+  const singleFocusedTag =
+    hiddenTagIds.size > 0 && visibleTags.length === 1 ? visibleTags[0] : null;
+
+  const handleResetFilters = useCallback(() => {
+    haptic(6);
+    setSearchQuery('');
+    setHiddenTagIds(new Set());
+  }, [setSearchQuery, setHiddenTagIds]);
 
   const anchorParts = useMemo(() => parseDateOnly(anchorDate), [anchorDate]);
   const monthGrid = useMemo(
@@ -335,6 +343,18 @@ export function CalendarView({
   );
 
   const selectedDayOccurrences = byDateMap.get(selectedDate) ?? [];
+
+  // When searching in Month view yields zero results inside the visible month, find the nearest match date
+  const nearestSearchMatchDate = useMemo(() => {
+    if (!searchQuery.trim() || visibleEvents.length === 0) return null;
+    const monthHasMatch = monthGrid.some((d) => (byDateMap.get(d)?.length ?? 0) > 0);
+    if (monthHasMatch) return null;
+
+    const wide = expandAllEvents(visibleEvents, addDays(todayStr, -365), addDays(todayStr, 730));
+    if (wide.length === 0) return null;
+    const upcoming = wide.find((o) => o.endDate >= todayStr);
+    return (upcoming ?? wide[wide.length - 1]).occurrenceDate;
+  }, [searchQuery, visibleEvents, monthGrid, byDateMap, todayStr]);
 
   // Keep selectedOccurrence in sync after edits/deletes
   useEffect(() => {
@@ -411,8 +431,7 @@ export function CalendarView({
 
   const handleCreateAtDate = useCallback(
     (dateStr: string, startTime?: string) => {
-      const defaultTagId =
-        mobileTagFilter !== 'all' ? mobileTagFilter : tags[0]?.id ?? 'kuliah';
+      const defaultTagId = singleFocusedTag ? singleFocusedTag.id : tags[0]?.id ?? 'kuliah';
       setSheetState({
         kind: 'create',
         draft: {
@@ -423,7 +442,7 @@ export function CalendarView({
         },
       });
     },
-    [mobileTagFilter, tags],
+    [singleFocusedTag, tags],
   );
 
   const handleToggleTagVisibility = useCallback((tagId: string) => {
@@ -525,7 +544,6 @@ export function CalendarView({
   const handleDeleteTag = async (tagId: string) => {
     try {
       await deleteFirestoreCalendarTag(tagId, events);
-      if (mobileTagFilter === tagId) setMobileTagFilter('all');
       setHiddenTagIds((prev) => {
         if (!prev.has(tagId)) return prev;
         const next = new Set(prev);
@@ -568,7 +586,7 @@ export function CalendarView({
   return (
     <section className="flex flex-col gap-3.5 pb-12 animate-fade-in">
       {syncError && (
-        <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-200">
+        <div role="alert" className="rounded-xl border border-red-500/35 bg-red-500/10 px-3.5 py-2 text-xs text-red-200">
           Firestore Kalender error: {syncError}
         </div>
       )}
@@ -582,15 +600,16 @@ export function CalendarView({
             handleCreateAtDate(selectedDate);
           }}
           aria-label="Tambah jadwal baru"
-          className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-2xl bg-lumos-accent px-4 text-xs font-semibold text-lumos-accent-ink shadow-sm transition-colors hover:bg-lumos-accent-soft active:scale-95 sm:text-[13px]"
+          className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-2xl bg-lumos-accent px-4 text-xs font-semibold text-lumos-accent-ink shadow-sm transition-colors hover:bg-lumos-accent-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/60 active:scale-95 sm:text-[13px]"
         >
           <Plus className="h-4 w-4 stroke-[2.5]" />
           <span>Jadwal</span>
         </button>
 
         <div className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
           <input
+            id="calendar-search-input"
             type="text"
             placeholder="Cari jadwal, lokasi, atau #tag…"
             value={searchQuery}
@@ -602,7 +621,7 @@ export function CalendarView({
               type="button"
               onClick={() => setSearchQuery('')}
               aria-label="Hapus pencarian"
-              className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full text-zinc-400 hover:bg-lumos-elevated hover:text-zinc-100"
+              className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full text-zinc-400 hover:bg-lumos-elevated hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50"
             >
               <X className="h-4 w-4" />
             </button>
@@ -617,12 +636,31 @@ export function CalendarView({
           }}
           aria-label="Export jadwal"
           title="Export jadwal (.ics, Excel, CSV, Markdown, Teks WA, JSON)"
-          className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-2xl border border-lumos-line/80 bg-lumos-surface/85 px-3.5 text-xs font-medium text-zinc-200 shadow-panel backdrop-blur-xl transition-colors hover:border-lumos-accent/45 hover:text-lumos-accent active:scale-95"
+          className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-2xl border border-lumos-line/80 bg-lumos-surface/85 px-3.5 text-xs font-medium text-zinc-200 shadow-panel backdrop-blur-xl transition-colors hover:border-lumos-accent/45 hover:text-lumos-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50 active:scale-95"
         >
           <Download className="h-4 w-4 shrink-0" />
           <span className="hidden sm:inline">Export</span>
         </button>
       </div>
+
+      {/* Active Filter Summary Bar */}
+      {hasActiveFilters && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-lumos-accent/25 bg-lumos-accent/[0.06] px-3.5 py-2 text-xs text-zinc-300">
+          <span className="tabular-nums">
+            Menampilkan <strong className="font-semibold text-zinc-100">{visibleEvents.length}</strong> jadwal
+            {searchQuery.trim() ? ` untuk "${searchQuery.trim()}"` : ''}
+            {hiddenTagIds.size > 0 ? ` · ${hiddenTagIds.size} tag disembunyikan` : ''}
+          </span>
+          <button
+            type="button"
+            onClick={handleResetFilters}
+            className="inline-flex min-h-7 items-center gap-1 rounded-lg border border-lumos-accent/35 bg-lumos-accent/15 px-2.5 text-[11px] font-semibold text-lumos-accent transition-colors hover:bg-lumos-accent/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50"
+          >
+            <span>Reset</span>
+            <X className="h-3 w-3" />
+          </button>
+        </div>
+      )}
 
       {/* ── DESKTOP APPLE CALENDAR NAVIGATION & VIEW BAR (`>= 1024px`) ──── */}
       <div className="hidden items-center justify-between gap-3 rounded-2xl border border-lumos-line/70 bg-lumos-surface/85 px-4 py-2.5 shadow-panel backdrop-blur-xl lg:flex">
@@ -804,11 +842,10 @@ export function CalendarView({
           })}
         </div>
 
-        {/* 1 Single Collapsible Mobile Tag Element */}
+        {/* 1 Single Collapsible Mobile Tag Element (synced with desktop `hiddenTagIds`) */}
         {mobileView !== 'timeline' && (() => {
-          const activeMobileTag =
-            mobileTagFilter !== 'all' ? tagMap.get(mobileTagFilter) ?? null : null;
-          const activeMobileSw = activeMobileTag ? getSwatch(activeMobileTag.color) : null;
+          const activeMobileSw = singleFocusedTag ? getSwatch(singleFocusedTag.color) : null;
+          const isAllVisible = hiddenTagIds.size === 0;
           return (
             <div className="rounded-2xl border border-lumos-line/70 bg-lumos-surface/80 p-1.5">
               <button
@@ -819,24 +856,26 @@ export function CalendarView({
                   setMobileTagsOpen((v) => !v);
                 }}
                 className={cn(
-                  'flex min-h-10 w-full items-center justify-between gap-2 rounded-xl px-3 text-xs font-medium transition-colors',
-                  activeMobileTag && activeMobileSw
+                  'flex min-h-10 w-full items-center justify-between gap-2 rounded-xl px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50',
+                  singleFocusedTag && activeMobileSw
                     ? activeMobileSw.chipActive
-                    : 'text-zinc-300 hover:bg-lumos-elevated/60',
+                    : !isAllVisible
+                      ? 'border border-lumos-accent/35 bg-lumos-accent/10 text-lumos-accent'
+                      : 'text-zinc-300 hover:bg-lumos-elevated/60',
                 )}
               >
                 <span className="flex items-center gap-2 truncate">
-                  {activeMobileTag && activeMobileSw ? (
+                  {singleFocusedTag && activeMobileSw ? (
                     <>
                       <span className={cn('h-2 w-2 shrink-0 rounded-full', activeMobileSw.dot)} />
-                      <span className="font-semibold">Tag: #{activeMobileTag.name}</span>
+                      <span className="font-semibold">Tag: #{singleFocusedTag.name}</span>
                     </>
                   ) : (
                     <>
                       <Tag className="h-3.5 w-3.5 shrink-0 text-lumos-accent" />
                       <span>Tags</span>
-                      <span className="rounded-full bg-zinc-800 px-1.5 py-0.5 text-[10px] tabular-nums text-zinc-400">
-                        {tags.length}
+                      <span className="rounded-full bg-zinc-800 px-1.5 py-0.5 text-[10px] tabular-nums text-zinc-300">
+                        {visibleTags.length}/{tags.length}
                       </span>
                     </>
                   )}
@@ -856,12 +895,12 @@ export function CalendarView({
                       type="button"
                       onClick={() => {
                         haptic(6);
-                        setMobileTagFilter('all');
+                        setHiddenTagIds(new Set());
                         setMobileTagsOpen(false);
                       }}
                       className={cn(
-                        'flex min-h-9 items-center rounded-full border px-3.5 text-xs font-medium transition-colors active:scale-95',
-                        mobileTagFilter === 'all'
+                        'flex min-h-9 items-center rounded-full border px-3.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50 active:scale-95',
+                        isAllVisible
                           ? 'border-lumos-accent/40 bg-lumos-accent/15 text-lumos-accent'
                           : 'border-lumos-line bg-lumos-elevated/60 text-zinc-400',
                       )}
@@ -871,21 +910,32 @@ export function CalendarView({
 
                     {tags.map((tag) => {
                       const sw = getSwatch(tag.color);
-                      const active = mobileTagFilter === tag.id;
+                      const isVisible = !hiddenTagIds.has(tag.id);
+                      const isSoleFocused = singleFocusedTag?.id === tag.id;
                       return (
                         <button
                           key={tag.id}
                           type="button"
                           onClick={() => {
                             haptic(6);
-                            setMobileTagFilter(active ? 'all' : tag.id);
+                            if (isSoleFocused) {
+                              setHiddenTagIds(new Set());
+                            } else {
+                              setHiddenTagIds(
+                                new Set(tags.filter((t) => t.id !== tag.id).map((t) => t.id)),
+                              );
+                            }
                             setMobileTagsOpen(false);
                           }}
                           className={cn(
-                            'flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors active:scale-95',
-                            active
+                            'flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50 active:scale-95',
+                            isSoleFocused
                               ? sw.chipActive
-                              : 'border-lumos-line bg-lumos-elevated/50 text-zinc-300',
+                              : isVisible && !isAllVisible
+                                ? 'border-lumos-accent/35 bg-lumos-surface text-zinc-200'
+                                : isVisible
+                                  ? 'border-lumos-line bg-lumos-elevated/50 text-zinc-300'
+                                  : 'border-lumos-line/50 bg-lumos-surface/40 text-zinc-500 line-through opacity-70',
                           )}
                         >
                           <span className={cn('h-2 w-2 rounded-full', sw.dot)} />
@@ -902,7 +952,7 @@ export function CalendarView({
                       setMobileTagsOpen(false);
                       setTagManagerState({ open: true });
                     }}
-                    className="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-lumos-line-strong bg-lumos-elevated/40 text-xs font-medium text-zinc-300 active:scale-[0.98]"
+                    className="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-lumos-line-strong bg-lumos-elevated/40 text-xs font-medium text-zinc-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumos-accent/50 active:scale-[0.98]"
                   >
                     <Settings2 className="h-3.5 w-3.5 text-lumos-accent" />
                     <span>Kelola Tag &amp; Libur RI</span>
@@ -944,6 +994,8 @@ export function CalendarView({
               selectedDate={selectedDate}
               occurrences={windowOccurrences}
               tagMap={tagMap}
+              nearestMatchDate={nearestSearchMatchDate}
+              onJumpToDate={handleSelectDate}
               onSelectDate={handleSelectDate}
               onSelectOccurrence={handleSelectOccurrence}
               onCreateAtDate={(d) => handleCreateAtDate(d)}
@@ -980,6 +1032,8 @@ export function CalendarView({
               tagMap={tagMap}
               hiddenTagIds={hiddenTagIds}
               searchQuery={searchQuery}
+              hasActiveFilters={hasActiveFilters}
+              onResetFilters={handleResetFilters}
               onSelectOccurrence={handleSelectOccurrence}
               onEditEvent={(ev) => setSheetState({ kind: 'edit', event: ev })}
               onCreateEvent={(defaultTagId) =>
@@ -1019,6 +1073,8 @@ export function CalendarView({
             selectedDate={selectedDate}
             occurrences={windowOccurrences}
             tagMap={tagMap}
+            nearestMatchDate={nearestSearchMatchDate}
+            onJumpToDate={handleSelectDate}
             onSelectDate={handleSelectDate}
             onSelectOccurrence={handleSelectOccurrence}
             onCreateAtDate={(d) => handleCreateAtDate(d)}
@@ -1031,6 +1087,8 @@ export function CalendarView({
             todayStr={todayStr}
             occurrences={windowOccurrences}
             tagMap={tagMap}
+            hasActiveFilters={hasActiveFilters}
+            onResetFilters={handleResetFilters}
             onSelectOccurrence={handleSelectOccurrence}
             onCreateAtDate={(d) => handleCreateAtDate(d)}
           />
@@ -1044,6 +1102,8 @@ export function CalendarView({
             tagMap={tagMap}
             hiddenTagIds={hiddenTagIds}
             searchQuery={searchQuery}
+            hasActiveFilters={hasActiveFilters}
+            onResetFilters={handleResetFilters}
             onSelectOccurrence={handleSelectOccurrence}
             onEditEvent={(ev) => setSheetState({ kind: 'edit', event: ev })}
             onCreateEvent={(defaultTagId) =>
@@ -1102,11 +1162,7 @@ export function CalendarView({
           events={events}
           tags={tags}
           tagsHydrated={tagsHydrated}
-          activeCalendarTagIds={
-            mobileTagFilter !== 'all'
-              ? [mobileTagFilter]
-              : tags.filter((t) => !hiddenTagIds.has(t.id)).map((t) => t.id)
-          }
+          activeCalendarTagIds={visibleTags.map((t) => t.id)}
           onClose={() => setExportOpen(false)}
         />
       )}
