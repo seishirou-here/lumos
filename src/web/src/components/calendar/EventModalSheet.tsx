@@ -30,6 +30,7 @@ import {
   getWeekday,
   isEventRecurring,
   parseEventDateTime,
+  shiftEndTimePreservingDuration,
 } from '@shared/recurrence';
 
 import { getSwatch, resolveEventSwatch } from '../../lib/calendarColors';
@@ -63,12 +64,6 @@ const REMINDER_OPTIONS_ALLDAY: Array<{ offset: number; label: string }> = [
   { offset: 0, label: 'Hari H (pagi)' },
 ];
 
-function addOneHour(hhmm: string): string {
-  const [hStr, mStr] = hhmm.split(':');
-  const h = (Number(hStr) + 1) % 24;
-  return `${String(h).padStart(2, '0')}:${mStr ?? '00'}`;
-}
-
 interface DesktopDayInspectorProps {
   selectedDate: string;
   dayOccurrences: CalendarOccurrence[];
@@ -95,10 +90,12 @@ export function DesktopDayInspector({
 }: DesktopDayInspectorProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     setConfirmDelete(false);
     setDeleting(false);
+    setActionError(null);
   }, [selectedOccurrence?.occurrenceKey, selectedDate]);
 
   if (selectedOccurrence) {
@@ -108,9 +105,12 @@ export function DesktopDayInspector({
 
     const runDeleteAll = async () => {
       setDeleting(true);
+      setActionError(null);
       try {
         await onDeleteAll(ev.id);
         onSelectOccurrence(null);
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : 'Gagal menghapus jadwal.');
       } finally {
         setDeleting(false);
       }
@@ -118,9 +118,12 @@ export function DesktopDayInspector({
 
     const runSkipSingle = async () => {
       setDeleting(true);
+      setActionError(null);
       try {
         await onSkipSingle(ev, selectedOccurrence.occurrenceDate);
         onSelectOccurrence(null);
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : 'Gagal melewati tanggal jadwal.');
       } finally {
         setDeleting(false);
       }
@@ -233,6 +236,14 @@ export function DesktopDayInspector({
         </div>
 
         <div className="mt-auto pt-5">
+          {actionError && (
+            <p
+              role="alert"
+              className="mb-2.5 rounded-xl border border-red-500/35 bg-red-500/10 px-3 py-2 text-[11px] text-red-200"
+            >
+              {actionError}
+            </p>
+          )}
           {!confirmDelete ? (
             <div className="flex items-center gap-2">
               <button
@@ -287,7 +298,10 @@ export function DesktopDayInspector({
                 <button
                   type="button"
                   disabled={deleting}
-                  onClick={() => setConfirmDelete(false)}
+                  onClick={() => {
+                    setConfirmDelete(false);
+                    setActionError(null);
+                  }}
                   className="min-h-8 w-full rounded-lg text-xs text-zinc-400 hover:text-zinc-200"
                 >
                   Batal
@@ -346,8 +360,7 @@ export function DesktopDayInspector({
         <div className="space-y-2 overflow-y-auto pr-0.5">
           {dayOccurrences.map((occ) => {
             const swatch = resolveEventSwatch(occ.event, tagMap);
-            const hasReminder =
-              occ.event.reminderMinutes !== null && occ.event.reminderMinutes !== undefined;
+            const hasReminder = getEffectiveReminderOffsets(occ.event).length > 0;
 
             return (
               <button
@@ -426,25 +439,27 @@ export function EventModalSheet({
 
   const [title, setTitle] = useState(sourceEvent?.title ?? draftInitial?.title ?? '');
   const [allDay, setAllDay] = useState(() => {
-    if (mode === 'edit' && sourceEvent) return sourceEvent.allDay !== false;
+    if (sourceEvent) return sourceEvent.allDay !== false;
     return draftInitial?.allDay ?? (draftInitial?.startTime ? false : true);
   });
   const [startDate, setStartDate] = useState(
-    parsedStart?.date ?? draftInitial?.date ?? formatLocalDate(),
+    parsedStart?.date ?? draftInitial?.date ?? formatLocalDate(new Date(), 'Asia/Jakarta'),
   );
   const [endDate, setEndDate] = useState(parsedEnd?.date ?? '');
   const [startTime, setStartTime] = useState(
     parsedStart?.time ?? draftInitial?.startTime ?? '09:00',
   );
   const [endTime, setEndTime] = useState(
-    parsedEnd?.time ?? addOneHour(draftInitial?.startTime ?? '09:00'),
+    parsedEnd?.time ??
+      shiftEndTimePreservingDuration('', '', parsedStart?.time ?? draftInitial?.startTime ?? '09:00'),
   );
   const [selectedTags, setSelectedTags] = useState<string[]>(() => {
-    if (mode === 'edit' && sourceEvent?.tags && sourceEvent.tags.length > 0) {
+    if (sourceEvent?.tags && sourceEvent.tags.length > 0) {
       return sourceEvent.tags;
     }
     if (draftInitial?.tags && draftInitial.tags.length > 0) return draftInitial.tags;
     if (draftInitial?.defaultTagId) return [draftInitial.defaultTagId];
+    if (sourceEvent) return [];
     return tags[0] ? [tags[0].id] : ['kuliah'];
   });
   const [freq, setFreq] = useState<RecurrenceFreq>(
@@ -457,7 +472,11 @@ export function EventModalSheet({
     if (sourceEvent?.recurrence?.byWeekday && sourceEvent.recurrence.byWeekday.length > 0) {
       return sourceEvent.recurrence.byWeekday;
     }
-    return [getWeekday(parsedStart?.date ?? draftInitial?.date ?? '2026-11-28')];
+    return [
+      getWeekday(
+        parsedStart?.date ?? draftInitial?.date ?? formatLocalDate(new Date(), 'Asia/Jakarta'),
+      ),
+    ];
   });
   const [until, setUntil] = useState(sourceEvent?.recurrence?.until ?? '');
   const [reminderOffsets, setReminderOffsets] = useState<number[]>(() => {
@@ -532,6 +551,14 @@ export function EventModalSheet({
       setErrorMsg('Tanggal selesai tidak boleh lebih awal dari tanggal mulai.');
       return;
     }
+    if (!allDay && endTime && startTime && endTime <= startTime) {
+      setErrorMsg('Jam selesai harus lebih lambat dari jam mulai.');
+      return;
+    }
+    if (freq !== 'none' && until && until < startDate) {
+      setErrorMsg('Batas akhir pengulangan tidak boleh sebelum tanggal mulai.');
+      return;
+    }
 
     haptic(10);
     setSaving(true);
@@ -596,9 +623,12 @@ export function EventModalSheet({
 
     const handleDeleteAllClick = async () => {
       setSaving(true);
+      setErrorMsg(null);
       try {
         await onDeleteAll(ev.id);
         onClose();
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus jadwal.');
       } finally {
         setSaving(false);
       }
@@ -606,9 +636,12 @@ export function EventModalSheet({
 
     const handleSkipSingleClick = async () => {
       setSaving(true);
+      setErrorMsg(null);
       try {
         await onSkipSingle(ev, occurrence.occurrenceDate);
         onClose();
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Gagal melewati tanggal jadwal.');
       } finally {
         setSaving(false);
       }
@@ -721,6 +754,14 @@ export function EventModalSheet({
           </div>
 
           <div className="mt-5">
+            {errorMsg && (
+              <div
+                role="alert"
+                className="mb-3 rounded-xl border border-red-500/35 bg-red-500/10 px-3 py-2 text-xs text-red-200"
+              >
+                {errorMsg}
+              </div>
+            )}
             {!confirmDelete ? (
               <div className="flex items-center gap-2">
                 <button
@@ -775,7 +816,10 @@ export function EventModalSheet({
                   <button
                     type="button"
                     disabled={saving}
-                    onClick={() => setConfirmDelete(false)}
+                    onClick={() => {
+                      setConfirmDelete(false);
+                      setErrorMsg(null);
+                    }}
                     className="min-h-10 w-full rounded-xl text-xs font-medium text-zinc-400"
                   >
                     Batal
@@ -923,8 +967,13 @@ export function EventModalSheet({
                     required
                     value={startTime}
                     onChange={(e) => {
-                      setStartTime(e.target.value);
-                      if (e.target.value) setEndTime(addOneHour(e.target.value));
+                      const nextStart = e.target.value;
+                      if (nextStart) {
+                        setEndTime((prevEnd) =>
+                          shiftEndTimePreservingDuration(startTime, prevEnd, nextStart),
+                        );
+                      }
+                      setStartTime(nextStart);
                     }}
                     className="mt-1 min-h-10 w-full rounded-xl border border-lumos-line bg-lumos-surface px-3 text-xs text-zinc-100 focus:border-lumos-accent focus:outline-none"
                   />
@@ -1127,7 +1176,7 @@ export function EventModalSheet({
                     className={cn(
                       'min-h-9 rounded-xl border px-3 text-[11.5px] font-medium transition-colors active:scale-95',
                       active
-                        ? 'border-lumos-accent/55 bg-lumos-accent/18 text-lumos-accent shadow-sm'
+                        ? 'border-lumos-accent/55 bg-lumos-accent/[0.18] text-lumos-accent shadow-sm'
                         : 'border-lumos-line bg-lumos-surface text-zinc-400 hover:text-zinc-200',
                     )}
                   >

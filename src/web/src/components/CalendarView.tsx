@@ -633,7 +633,7 @@ export function CalendarView({
             <button
               type="button"
               onClick={handleJumpToday}
-              className="min-h-10 shrink-0 rounded-xl border border-lumos-accent/35 bg-lumos-accent/12 px-3 text-xs font-semibold text-lumos-accent active:scale-95"
+              className="min-h-10 shrink-0 rounded-xl border border-lumos-accent/35 bg-lumos-accent/[0.12] px-3 text-xs font-semibold text-lumos-accent active:scale-95"
             >
               Hari Ini
             </button>
@@ -667,7 +667,7 @@ export function CalendarView({
                 className={cn(
                   'min-h-10 rounded-xl text-[13px] font-medium transition-all active:scale-[0.97]',
                   active
-                    ? 'bg-lumos-accent/18 text-lumos-accent shadow-sm ring-1 ring-inset ring-lumos-accent/30'
+                    ? 'bg-lumos-accent/[0.18] text-lumos-accent shadow-sm ring-1 ring-inset ring-lumos-accent/30'
                     : 'text-zinc-400',
                 )}
               >
@@ -933,6 +933,13 @@ export function CalendarView({
       {/* ── EVENT VIEW / CREATE / EDIT SHEET ─────────────────────────── */}
       {sheetState.kind !== 'closed' && (
         <EventModalSheet
+          key={
+            sheetState.kind === 'edit'
+              ? `edit-${sheetState.event.id}`
+              : sheetState.kind === 'view'
+                ? `view-${sheetState.occurrence.occurrenceKey}`
+                : `create-${sheetState.draft.date}-${sheetState.draft.startTime ?? 'allday'}`
+          }
           mode={sheetState.kind}
           occurrence={sheetState.kind === 'view' ? sheetState.occurrence : null}
           editingEvent={sheetState.kind === 'edit' ? sheetState.event : null}

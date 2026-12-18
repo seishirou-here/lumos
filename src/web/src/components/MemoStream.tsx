@@ -373,7 +373,7 @@ export function MemoStream({
                     <span>#{stat.tag}</span>
                     <span
                       className={cn(
-                        'rounded-md px-1 py-0.2 text-[10px] tabular-nums font-semibold',
+                        'rounded-md px-1 py-0.5 text-[10px] tabular-nums font-semibold',
                         isSelected
                           ? 'bg-lumos-accent/30 text-lumos-accent'
                           : allDone

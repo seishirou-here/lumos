@@ -2,7 +2,12 @@ import { Bell, Repeat } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CalendarOccurrence, CalendarTagItem } from '@shared/types';
-import { formatLocalTime, parseDateOnly, timeToMinutes } from '@shared/recurrence';
+import {
+  formatLocalTime,
+  getEffectiveReminderOffsets,
+  parseDateOnly,
+  timeToMinutes,
+} from '@shared/recurrence';
 
 import { resolveEventSwatch } from '../../lib/calendarColors';
 import { cn, haptic } from '../../lib/utils';
@@ -290,8 +295,7 @@ export function TimeGrid({
                   const swatch = resolveEventSwatch(occ.event, tagMap);
                   const widthPct = 100 / colCount;
                   const leftPct = colIndex * widthPct;
-                  const hasReminder =
-                    occ.event.reminderMinutes !== null && occ.event.reminderMinutes !== undefined;
+                  const hasReminder = getEffectiveReminderOffsets(occ.event).length > 0;
 
                   return (
                     <button

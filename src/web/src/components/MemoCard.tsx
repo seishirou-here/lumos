@@ -853,7 +853,7 @@ export function MemoCard({
               className={cn(
                 'inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[10.5px] font-medium transition-colors active:scale-95',
                 scheduleHint
-                  ? 'border-lumos-accent/40 bg-lumos-accent/12 text-lumos-accent hover:bg-lumos-accent/20'
+                  ? 'border-lumos-accent/40 bg-lumos-accent/[0.12] text-lumos-accent hover:bg-lumos-accent/20'
                   : 'border-lumos-line/60 bg-lumos-elevated/40 text-zinc-400 hover:border-lumos-line-strong hover:text-zinc-200',
               )}
             >

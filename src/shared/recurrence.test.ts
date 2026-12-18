@@ -13,6 +13,7 @@ import {
   formatMultiReminderSummary,
   getEffectiveReminderOffsets,
   getNextOccurrence,
+  shiftEndTimePreservingDuration,
 } from './recurrence.ts';
 import type { CalendarEventItem } from './types.ts';
 
@@ -240,4 +241,13 @@ test('formatDateDDMMYYYY formats ISO dates and epoch timestamps in WIB', () => {
   // 2026-11-30 17:30 UTC == 2026-12-01 00:30 WIB
   const lateUtc = Date.UTC(2026, 10, 30, 17, 30, 0, 0);
   assert.equal(formatDateDDMMYYYY(lateUtc, 'Asia/Jakarta'), '01/12/2026');
+});
+
+test('shiftEndTimePreservingDuration preserves duration, defaults to 60m, and clamps at 23:59', () => {
+  assert.equal(shiftEndTimePreservingDuration('08:00', '10:30', '13:00'), '15:30');
+  assert.equal(shiftEndTimePreservingDuration('09:00', '', '14:15'), '15:15');
+  assert.equal(shiftEndTimePreservingDuration('10:00', '09:00', '11:00'), '12:00');
+  assert.equal(shiftEndTimePreservingDuration('09:00', '10:00', '23:30'), '23:59');
+  assert.equal(shiftEndTimePreservingDuration('08:00', '10:00', '22:30'), '23:59');
+  assert.equal(shiftEndTimePreservingDuration('09:00', '10:00', ''), '10:00');
 });

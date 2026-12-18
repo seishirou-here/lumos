@@ -234,7 +234,7 @@ export function Composer({ onSubmit }: ComposerProps) {
                 title="Tambah baris checklist (- [ ])"
               >
                 <ListChecks className="h-4 w-4" aria-hidden="true" />
-                <span className="hidden xs:inline sm:inline">List</span>
+                <span className="inline">List</span>
               </button>
               <span className="hidden truncate pl-1 text-[11px] text-zinc-500 sm:inline">
                 Ctrl/⌘ + Enter

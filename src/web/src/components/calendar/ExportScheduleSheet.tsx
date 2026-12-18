@@ -426,7 +426,7 @@ export function ExportScheduleSheet({
                     className={cn(
                       'flex flex-col items-start rounded-xl border p-2.5 text-left transition-all active:scale-[0.98]',
                       active
-                        ? 'border-lumos-accent/55 bg-lumos-accent/12 text-zinc-100 ring-1 ring-lumos-accent/20'
+                        ? 'border-lumos-accent/55 bg-lumos-accent/[0.12] text-zinc-100 ring-1 ring-lumos-accent/20'
                         : 'border-lumos-line bg-lumos-elevated/45 text-zinc-300 hover:border-lumos-line-strong',
                     )}
                   >

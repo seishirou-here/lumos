@@ -12,7 +12,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 
 import type { CalendarEventItem, CalendarOccurrence, CalendarTagItem } from '@shared/types';
-import { parseDateOnly } from '@shared/recurrence';
+import { getEffectiveReminderOffsets, parseDateOnly } from '@shared/recurrence';
 
 import { getSwatch, resolveEventSwatch } from '../../lib/calendarColors';
 import { cn, haptic } from '../../lib/utils';
@@ -319,10 +319,9 @@ export function CalendarSidebar({
                     <div className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-zinc-400">
                       <span className="truncate">{formatOccurrenceTime(occ)}</span>
                       {occ.isRecurring && <Repeat className="h-2.5 w-2.5 shrink-0 text-zinc-500" />}
-                      {occ.event.reminderMinutes !== null &&
-                        occ.event.reminderMinutes !== undefined && (
-                          <Bell className="h-2.5 w-2.5 shrink-0 text-lumos-accent/80" />
-                        )}
+                      {getEffectiveReminderOffsets(occ.event).length > 0 && (
+                        <Bell className="h-2.5 w-2.5 shrink-0 text-lumos-accent/80" />
+                      )}
                     </div>
                   </div>
                 </button>

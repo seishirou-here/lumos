@@ -21,6 +21,7 @@ import {
   addDays,
   expandAllEvents,
   formatRecurrenceSummary,
+  getEffectiveReminderOffsets,
   getNextOccurrence,
   isEventRecurring,
   parseDateOnly,
@@ -256,8 +257,7 @@ export function TimelineView({
     const parts = parseDateOnly(occ.occurrenceDate);
     const isToday = occ.occurrenceDate <= todayStr && occ.endDate >= todayStr;
     const countdown = formatCountdownId(occ.occurrenceDate, todayStr);
-    const hasReminder =
-      occ.event.reminderMinutes !== null && occ.event.reminderMinutes !== undefined;
+    const hasReminder = getEffectiveReminderOffsets(occ.event).length > 0;
     const isCompact = density === 'compact';
 
     return (
@@ -755,8 +755,7 @@ export function TimelineView({
             <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
               {frequentRecurringSeries.map(({ event, next }) => {
                 const swatch = resolveEventSwatch(event, tagMap);
-                const hasReminder =
-                  event.reminderMinutes !== null && event.reminderMinutes !== undefined;
+                const hasReminder = getEffectiveReminderOffsets(event).length > 0;
                 return (
                   <button
                     key={event.id}

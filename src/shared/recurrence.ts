@@ -146,6 +146,41 @@ export function timeToMinutes(time: string | null): number {
   return Math.max(0, Math.min(23 * 60 + 59, h * 60 + m));
 }
 
+function parseStrictTimeMinutes(raw: string | null | undefined): number | null {
+  if (!raw) return null;
+  const match = /^(\d{1,2}):(\d{2})$/.exec(raw.trim());
+  if (!match) return null;
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || h > 23 || m < 0 || m > 59) {
+    return null;
+  }
+  return h * 60 + m;
+}
+
+/**
+ * Shift end time when start time changes while preserving previous duration
+ * (defaults to 60 minutes if missing/invalid), clamped at `'23:59'` instead of wrapping past midnight.
+ */
+export function shiftEndTimePreservingDuration(
+  prevStart: string,
+  prevEnd: string,
+  nextStart: string,
+): string {
+  const nextMin = parseStrictTimeMinutes(nextStart);
+  if (nextMin === null) return prevEnd;
+
+  const prevStartMin = parseStrictTimeMinutes(prevStart);
+  const prevEndMin = parseStrictTimeMinutes(prevEnd);
+  const durationMinutes =
+    prevStartMin !== null && prevEndMin !== null && prevEndMin > prevStartMin
+      ? prevEndMin - prevStartMin
+      : 60;
+
+  const clampedEndMin = Math.min(23 * 60 + 59, nextMin + durationMinutes);
+  return `${pad2(Math.floor(clampedEndMin / 60))}:${pad2(clampedEndMin % 60)}`;
+}
+
 function makeOccurrence(
   event: CalendarEventItem,
   occurrenceDate: string,

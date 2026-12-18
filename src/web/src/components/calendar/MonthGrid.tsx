@@ -2,7 +2,7 @@ import { Bell, MapPin, Plus, Repeat } from 'lucide-react';
 import { useMemo } from 'react';
 
 import type { CalendarOccurrence, CalendarTagItem } from '@shared/types';
-import { parseDateOnly } from '@shared/recurrence';
+import { getEffectiveReminderOffsets, parseDateOnly } from '@shared/recurrence';
 
 import { resolveEventSwatch } from '../../lib/calendarColors';
 import { cn, haptic } from '../../lib/utils';
@@ -303,8 +303,7 @@ export function MonthGrid({
             <div className="space-y-2">
               {selectedDayEvents.map((occ) => {
                 const swatch = resolveEventSwatch(occ.event, tagMap);
-                const hasReminder =
-                  occ.event.reminderMinutes !== null && occ.event.reminderMinutes !== undefined;
+                const hasReminder = getEffectiveReminderOffsets(occ.event).length > 0;
 
                 return (
                   <button

@@ -2,7 +2,7 @@ import { Bell, CalendarDays, MapPin, Plus, Repeat } from 'lucide-react';
 import { useMemo } from 'react';
 
 import type { CalendarOccurrence, CalendarTagItem } from '@shared/types';
-import { addDays, formatRecurrenceSummary } from '@shared/recurrence';
+import { addDays, formatRecurrenceSummary, getEffectiveReminderOffsets } from '@shared/recurrence';
 
 import { resolveEventSwatch } from '../../lib/calendarColors';
 import { cn, haptic } from '../../lib/utils';
@@ -120,8 +120,7 @@ export function AgendaView({
             <div className="divide-y divide-lumos-line/40">
               {items.map((occ) => {
                 const swatch = resolveEventSwatch(occ.event, tagMap);
-                const hasReminder =
-                  occ.event.reminderMinutes !== null && occ.event.reminderMinutes !== undefined;
+                const hasReminder = getEffectiveReminderOffsets(occ.event).length > 0;
 
                 return (
                   <button
