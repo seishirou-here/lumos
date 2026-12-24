@@ -13,6 +13,7 @@ import {
   type DocumentData,
 } from 'firebase/firestore';
 
+import { isAgyTag } from '@shared/shareTarget';
 import type { AgyStatus, MemoItem } from '@shared/types';
 
 import { db } from './firebase';
@@ -131,7 +132,7 @@ export async function updateFirestoreMemoContent(
   const firestore = requireDb();
   const now = Date.now();
   const nextTags = extractTags(trimmed);
-  const hasAgy = nextTags.includes('agy');
+  const hasAgy = nextTags.some(isAgyTag);
 
   const updates: Record<string, unknown> = {
     content: trimmed,

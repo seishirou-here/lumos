@@ -6,11 +6,14 @@ import {
   extractFirstHttpUrl,
   formatDisplayUrl,
   formatSharedMemoContent,
+  getAgyTagFromContent,
   hasAgyHashtag,
+  isAgyTag,
   isShareTargetPath,
   normalizeHttpUrl,
   parseShareTargetFromLocation,
   parseShareTargetParams,
+  setAgyTagInContent,
   toggleAgyTagInContent,
 } from './shareTarget.ts';
 
@@ -19,7 +22,7 @@ test('extractFirstHttpUrl extracts URL bundled inside Android X/Instagram text a
     'Check out this thread! (https://x.com/karpathy/status/123456789?s=20).',
   );
   assert.deepEqual(xShare, {
-    url: 'https://x.com/karpathy/status/123456789?s=20',
+    url: 'https://x.com/karpathy/status/123456789',
     rawMatch: 'https://x.com/karpathy/status/123456789?s=20',
   });
 
@@ -27,7 +30,7 @@ test('extractFirstHttpUrl extracts URL bundled inside Android X/Instagram text a
     'https://www.instagram.com/reel/De4piKICmRP/?igsh=abc123',
   );
   assert.deepEqual(igShare, {
-    url: 'https://www.instagram.com/reel/De4piKICmRP/?igsh=abc123',
+    url: 'https://www.instagram.com/reel/De4piKICmRP/',
     rawMatch: 'https://www.instagram.com/reel/De4piKICmRP/?igsh=abc123',
   });
 
@@ -55,13 +58,13 @@ test('parseShareTargetParams handles Android X share where URL is bundled inside
   assert.ok(payload);
   assert.equal(payload.title, 'Karpathy on X');
   assert.equal(payload.text, 'Great post about LLMs');
-  assert.equal(payload.url, 'https://x.com/karpathy/status/999?s=20');
+  assert.equal(payload.url, 'https://x.com/karpathy/status/999');
   assert.equal(payload.sourceLabel, 'X');
 
   const formatted = formatSharedMemoContent(payload);
   assert.equal(
     formatted,
-    'Karpathy on X\nGreat post about LLMs\nhttps://x.com/karpathy/status/999?s=20\n#agy',
+    'Karpathy on X\nGreat post about LLMs\nhttps://x.com/karpathy/status/999\n#agy',
   );
 });
 
@@ -72,12 +75,12 @@ test('parseShareTargetParams handles Android Instagram Reel share and strips gen
   assert.ok(payload);
   assert.equal(payload.title, '');
   assert.equal(payload.text, '');
-  assert.equal(payload.url, 'https://www.instagram.com/reel/De4piKICmRP/?igsh=xyz');
+  assert.equal(payload.url, 'https://www.instagram.com/reel/De4piKICmRP/');
   assert.equal(payload.sourceLabel, 'Instagram');
 
   assert.equal(
     formatSharedMemoContent(payload),
-    'https://www.instagram.com/reel/De4piKICmRP/?igsh=xyz\n#agy',
+    'https://www.instagram.com/reel/De4piKICmRP/\n#agy',
   );
 });
 
@@ -172,4 +175,37 @@ test('detectShareSource and formatDisplayUrl handle major platforms cleanly', ()
   assert.equal(detectShareSource('https://vm.tiktok.com/ZM123/'), 'TikTok');
   assert.equal(detectShareSource('https://github.com/org/repo'), 'GitHub');
   assert.equal(formatDisplayUrl('https://www.instagram.com/reel/De4piKICmRP/'), 'instagram.com/reel/De4piKICmRP/');
+});
+
+test('normalizeHttpUrl strips IG, X, TikTok, and UTM trashlinks while preserving YouTube v param', () => {
+  assert.equal(
+    normalizeHttpUrl('https://www.instagram.com/p/DgzcDonnXzI/?igsh=MzRlODBiNWFlZA==&utm_source=ig_web_copy_link'),
+    'https://www.instagram.com/p/DgzcDonnXzI/',
+  );
+  assert.equal(
+    normalizeHttpUrl('https://x.com/user/status/123456789?s=20&t=abcXYZ&utm_medium=social'),
+    'https://x.com/user/status/123456789',
+  );
+  assert.equal(
+    normalizeHttpUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ&si=tracking123&feature=share'),
+    'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+  );
+});
+
+test('isAgyTag, getAgyTagFromContent, and setAgyTagInContent switch #agy presets cleanly', () => {
+  assert.equal(isAgyTag('agy'), true);
+  assert.equal(isAgyTag('agy_visual'), true);
+  assert.equal(isAgyTag('agy_engagement'), true);
+  assert.equal(isAgyTag('bisnis'), false);
+
+  const initial = 'https://www.instagram.com/p/DgzcDonnXzI/\n#agy';
+  const visual = setAgyTagInContent(initial, 'agy_visual');
+  assert.equal(visual, 'https://www.instagram.com/p/DgzcDonnXzI/\n#agy_visual');
+  assert.equal(getAgyTagFromContent(visual), 'agy_visual');
+
+  const engagement = setAgyTagInContent(visual, 'agy_engagement');
+  assert.equal(engagement, 'https://www.instagram.com/p/DgzcDonnXzI/\n#agy_engagement');
+  assert.equal(getAgyTagFromContent(engagement), 'agy_engagement');
+
+  assert.equal(setAgyTagInContent(engagement, null), 'https://www.instagram.com/p/DgzcDonnXzI/');
 });

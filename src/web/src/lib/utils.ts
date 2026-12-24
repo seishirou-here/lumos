@@ -1,3 +1,4 @@
+import { isAgyTag } from '@shared/shareTarget';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
@@ -63,13 +64,14 @@ export function createMemoId(): string {
   return `memo-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-/** Pull unique lowercase tags out of inline `#hashtags` (always preserving `agy`). */
+/** Pull unique lowercase tags out of inline `#hashtags` (always preserving `#agy` / `#agy_*`). */
 export function extractTags(content: string): string[] {
   const matches = content.match(/#[\p{L}\p{N}_-]+/gu) ?? [];
   const unique = [...new Set(matches.map((tag) => tag.slice(1).toLowerCase()))];
   if (unique.length <= 5) return unique;
-  if (unique.includes('agy') && !unique.slice(0, 5).includes('agy')) {
-    return ['agy', ...unique.filter((tag) => tag !== 'agy').slice(0, 4)];
+  const agyTag = unique.find(isAgyTag);
+  if (agyTag && !unique.slice(0, 5).includes(agyTag)) {
+    return [agyTag, ...unique.filter((tag) => tag !== agyTag).slice(0, 4)];
   }
   return unique.slice(0, 5);
 }

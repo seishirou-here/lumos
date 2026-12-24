@@ -5,6 +5,7 @@ import { buildScheduleDraftFromMemo } from '@shared/memoDateParser';
 import { formatLocalDate } from '@shared/recurrence';
 import { isValidIsoDate } from '@shared/safeUrl';
 import {
+  isAgyTag,
   parseShareTargetFromLocation,
   type SharedPayload,
 } from '@shared/shareTarget';
@@ -239,7 +240,7 @@ function LumosWorkspace({
       options?: { fromToday?: boolean; silentSuccessToast?: boolean },
     ) => {
       const tags = extractTags(content);
-      const hasAgyTag = tags.includes('agy');
+      const hasAgyTag = tags.some(isAgyTag);
       const now = Date.now();
 
       const memo: MemoItem = {

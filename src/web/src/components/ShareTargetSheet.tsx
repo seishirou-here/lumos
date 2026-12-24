@@ -17,10 +17,13 @@ import {
 } from 'react';
 
 import {
+  AGY_PRESETS,
   formatDisplayUrl,
   formatSharedMemoContent,
+  getAgyTagFromContent,
   hasAgyHashtag,
-  toggleAgyTagInContent,
+  setAgyTagInContent,
+  type AgyPresetTag,
   type SharedPayload,
 } from '@shared/shareTarget';
 
@@ -62,15 +65,16 @@ export function ShareTargetSheet({
   }, [content]);
 
   const isAgy = useMemo(() => hasAgyHashtag(content), [content]);
+  const activeAgyTag = useMemo(() => getAgyTagFromContent(content), [content]);
   const displayUrl = useMemo(
     () => (payload.url ? formatDisplayUrl(payload.url) : null),
     [payload.url],
   );
   const canSave = content.trim().length > 0 && !isSaving;
 
-  const handleToggleAgy = () => {
+  const handleSelectPreset = (tag: AgyPresetTag) => {
     haptic(6);
-    setContent((prev) => toggleAgyTagInContent(prev, !hasAgyHashtag(prev)));
+    setContent((prev) => setAgyTagInContent(prev, activeAgyTag === tag ? null : tag));
   };
 
   const handleSubmit = async () => {
@@ -172,22 +176,31 @@ export function ShareTargetSheet({
               className="block min-h-[108px] w-full resize-none overscroll-contain bg-transparent px-3.5 py-3 text-base leading-relaxed text-zinc-100 caret-lumos-accent placeholder:text-zinc-500 focus:outline-none sm:text-[14.5px]"
             />
 
-            <div className="flex items-center justify-between gap-2 border-t border-lumos-line/60 px-3 py-2">
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={handleToggleAgy}
-                aria-pressed={isAgy}
-                className={cn(
-                  'inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium transition-colors active:scale-95 disabled:opacity-50',
-                  isAgy
-                    ? 'border-violet-500/35 bg-violet-500/15 text-violet-300 hover:bg-violet-500/25'
-                    : 'border-lumos-line bg-lumos-surface text-zinc-400 hover:border-lumos-line-strong hover:text-zinc-200',
-                )}
-              >
-                <Sparkles className="h-3 w-3" aria-hidden="true" />
-                <span>{isAgy ? '#agy · Masuk antrean Lumi' : 'Tambah #agy'}</span>
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-lumos-line/60 px-3 py-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {AGY_PRESETS.map((preset) => {
+                  const selected = activeAgyTag === preset.tag;
+                  return (
+                    <button
+                      key={preset.tag}
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => handleSelectPreset(preset.tag)}
+                      aria-pressed={selected}
+                      title={preset.hint}
+                      className={cn(
+                        'inline-flex min-h-8 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium transition-colors active:scale-95 disabled:opacity-50',
+                        selected
+                          ? 'border-violet-500/40 bg-violet-500/20 text-violet-200 hover:bg-violet-500/30'
+                          : 'border-lumos-line bg-lumos-surface text-zinc-400 hover:border-lumos-line-strong hover:text-zinc-200',
+                      )}
+                    >
+                      {selected && <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />}
+                      <span>{preset.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
 
               <span className="text-[11px] tabular-nums text-zinc-500">
                 {content.length}/{MAX_LENGTH}

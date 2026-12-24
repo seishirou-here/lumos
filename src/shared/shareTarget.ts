@@ -30,7 +30,79 @@ export interface FormatSharedMemoOptions {
   maxLength?: number;
 }
 
+export type AgyPresetTag = 'agy' | 'agy_visual' | 'agy_engagement';
+
+export interface AgyPresetOption {
+  tag: AgyPresetTag;
+  label: string;
+  hint: string;
+}
+
+export const AGY_PRESETS: readonly AgyPresetOption[] = [
+  {
+    tag: 'agy',
+    label: '#agy',
+    hint: 'Umum / brainstorm',
+  },
+  {
+    tag: 'agy_visual',
+    label: '#agy_visual',
+    hint: 'Cek visual & isi Reels',
+  },
+  {
+    tag: 'agy_engagement',
+    label: '#agy_engagement',
+    hint: 'Cek engagement & komentar',
+  },
+] as const;
+
 const DEFAULT_MAX_MEMO_LENGTH = 4000;
+
+/** Universal tracking query parameters ("trashlinks") stripped from shared URLs. */
+const UNIVERSAL_TRACKING_PARAMS = new Set([
+  'fbclid',
+  'gclid',
+  'dclid',
+  'msclkid',
+  'mc_cid',
+  'mc_eid',
+  'igshid',
+  'igsh',
+  '_ga',
+  '_gl',
+  'si',
+  'feature',
+  'ref_src',
+  'ref_url',
+  'ref',
+]);
+
+/** Host-specific tracking query parameters stripped per platform. */
+const HOST_TRACKING_PARAMS: ReadonlyArray<{
+  hosts: readonly string[];
+  params: ReadonlySet<string>;
+}> = [
+  {
+    hosts: ['x.com', 'twitter.com', 'fxtwitter.com', 'vxtwitter.com'],
+    params: new Set(['s', 't', 'src']),
+  },
+  {
+    hosts: ['tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com'],
+    params: new Set([
+      '_r',
+      '_t',
+      'is_from_webapp',
+      'sender_device',
+      'sender_web_id',
+      'refer',
+      'enter_from',
+    ]),
+  },
+  {
+    hosts: ['threads.net', 'threads.com'],
+    params: new Set(['xmt', 'slof']),
+  },
+];
 
 /** Generic Android app titles that add noise when a URL is already present. */
 const GENERIC_APP_TITLES = new Set([
@@ -48,8 +120,15 @@ const GENERIC_APP_TITLES = new Set([
 
 const URL_CANDIDATE_REGEX = /https?:\/\/[^\s<>"'`]+/gi;
 
-const AGY_TAG_TEST_REGEX = /(?:^|[^\p{L}\p{N}_-])#agy(?=$|[^\p{L}\p{N}_-])/iu;
-const AGY_TAG_STRIP_REGEX = /(?:^|(?<=[\s]))#agy(?=$|[^\p{L}\p{N}_-])/giu;
+const AGY_TAG_TEST_REGEX = /(?:^|[^\p{L}\p{N}_-])#agy(?:_[\p{L}\p{N}_-]+)?(?=$|[^\p{L}\p{N}_-])/iu;
+const AGY_TAG_MATCH_REGEX = /(?:^|[^\p{L}\p{N}_-])#(agy(?:_[\p{L}\p{N}_-]+)?)(?=$|[^\p{L}\p{N}_-])/iu;
+const AGY_TAG_STRIP_REGEX = /(?:^|(?<=[\s]))#agy(?:_[\p{L}\p{N}_-]+)?(?=$|[^\p{L}\p{N}_-])/giu;
+
+/** Return true if a lowercase/raw tag name is `#agy` or a `#agy_*` intent tag. */
+export function isAgyTag(tag: string): boolean {
+  const normalized = tag.trim().replace(/^#/, '').toLowerCase();
+  return normalized === 'agy' || normalized.startsWith('agy_');
+}
 
 function countChar(input: string, ch: string): number {
   let count = 0;
@@ -104,9 +183,33 @@ function trimTrailingUrlPunctuation(raw: string): string {
   return cleaned;
 }
 
+/** Strip tracking / trash query parameters while preserving meaningful ones (e.g. YouTube `v`). */
+export function stripTrackingQueryParams(parsed: URL): URL {
+  const host = parsed.hostname.toLowerCase().replace(/^(?:www|m|mobile)\./, '');
+  const hostRule = HOST_TRACKING_PARAMS.find((rule) => rule.hosts.includes(host));
+
+  const keysToDelete: string[] = [];
+  parsed.searchParams.forEach((_value, key) => {
+    const lower = key.toLowerCase();
+    if (lower.startsWith('utm_') || UNIVERSAL_TRACKING_PARAMS.has(lower)) {
+      keysToDelete.push(key);
+      return;
+    }
+    if (hostRule?.params.has(lower)) {
+      keysToDelete.push(key);
+    }
+  });
+
+  for (const key of keysToDelete) {
+    parsed.searchParams.delete(key);
+  }
+  return parsed;
+}
+
 /**
  * Validate and normalize an external `http:` or `https:` URL.
- * Rejects dangerous schemes (`javascript:`, `data:`, `file:`, etc.) and malformed URLs.
+ * Rejects dangerous schemes (`javascript:`, `data:`, `file:`, etc.), malformed URLs,
+ * and strips tracking query parameters ("trashlinks").
  */
 export function normalizeHttpUrl(candidate: string | null | undefined): string | null {
   if (!candidate) return null;
@@ -121,6 +224,7 @@ export function normalizeHttpUrl(candidate: string | null | undefined): string |
     if (!parsed.hostname) {
       return null;
     }
+    stripTrackingQueryParams(parsed);
     return parsed.href;
   } catch {
     return null;
@@ -326,9 +430,34 @@ export function parseShareTargetFromLocation(
   };
 }
 
-/** Check whether memo text already contains a `#agy` hashtag. */
+/** Check whether memo text already contains a `#agy` or `#agy_*` hashtag. */
 export function hasAgyHashtag(content: string): boolean {
   return AGY_TAG_TEST_REGEX.test(content);
+}
+
+/** Return the active `#agy` / `#agy_*` tag name (lowercase, without `#`) from memo text, or `null`. */
+export function getAgyTagFromContent(content: string): string | null {
+  const match = AGY_TAG_MATCH_REGEX.exec(content);
+  return match ? match[1].toLowerCase() : null;
+}
+
+/**
+ * Replace any existing `#agy*` hashtag with `#<tag>`, or remove it when `tag` is `null`.
+ */
+export function setAgyTagInContent(content: string, tag: AgyPresetTag | null): string {
+  const stripped = content
+    .trim()
+    .replace(AGY_TAG_STRIP_REGEX, '')
+    .split('\n')
+    .map((line) => line.replace(/[ \t]{2,}/g, ' ').trimEnd())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  if (!tag) return stripped;
+  const hashTag = `#${tag}`;
+  if (!stripped) return hashTag;
+  return `${stripped}\n${hashTag}`;
 }
 
 /**
@@ -342,14 +471,7 @@ export function toggleAgyTagInContent(content: string, includeAgy: boolean): str
     return `${trimmed}\n#agy`;
   }
 
-  if (!trimmed) return '';
-  return trimmed
-    .replace(AGY_TAG_STRIP_REGEX, '')
-    .split('\n')
-    .map((line) => line.replace(/[ \t]{2,}/g, ' ').trimEnd())
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  return setAgyTagInContent(trimmed, null);
 }
 
 /**
