@@ -63,10 +63,15 @@ export function createMemoId(): string {
   return `memo-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-/** Pull unique lowercase tags out of inline `#hashtags`. */
+/** Pull unique lowercase tags out of inline `#hashtags` (always preserving `agy`). */
 export function extractTags(content: string): string[] {
   const matches = content.match(/#[\p{L}\p{N}_-]+/gu) ?? [];
-  return [...new Set(matches.map((tag) => tag.slice(1).toLowerCase()))].slice(0, 5);
+  const unique = [...new Set(matches.map((tag) => tag.slice(1).toLowerCase()))];
+  if (unique.length <= 5) return unique;
+  if (unique.includes('agy') && !unique.slice(0, 5).includes('agy')) {
+    return ['agy', ...unique.filter((tag) => tag !== 'agy').slice(0, 4)];
+  }
+  return unique.slice(0, 5);
 }
 
 const timeFormatter = new Intl.DateTimeFormat('id-ID', {

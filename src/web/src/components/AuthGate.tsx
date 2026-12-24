@@ -1,5 +1,5 @@
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { Cloud, Loader2, LogIn, ShieldAlert } from 'lucide-react';
+import { Cloud, Loader2, LogIn, Share2, ShieldAlert } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 
 import {
@@ -12,9 +12,15 @@ import {
 
 interface AuthGateProps {
   children: (user: User, onSignOut: () => Promise<void>) => ReactNode;
+  hasPendingShare?: boolean;
+  pendingShareSource?: string | null;
 }
 
-export function AuthGate({ children }: AuthGateProps) {
+export function AuthGate({
+  children,
+  hasPendingShare = false,
+  pendingShareSource = null,
+}: AuthGateProps) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(isFirebaseConfigured);
   const [signingIn, setSigningIn] = useState(false);
@@ -148,6 +154,15 @@ export function AuthGate({ children }: AuthGateProps) {
           <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
             Offline-first memos, kalender, &amp; antrean <span className="text-lumos-accent">#agy</span> pribadi Papa.
           </p>
+
+          {hasPendingShare && (
+            <div className="mt-4 flex items-start gap-2 rounded-xl border border-violet-500/35 bg-violet-500/12 p-3 text-left text-xs text-violet-200">
+              <Share2 className="mt-0.5 h-4 w-4 shrink-0 text-violet-300" aria-hidden="true" />
+              <span>
+                Konten yang dibagikan{pendingShareSource ? ` dari ${pendingShareSource}` : ''} sudah siap — masuk untuk menyimpan ke <span className="font-semibold text-violet-100">#agy</span>.
+              </span>
+            </div>
+          )}
 
           {errorMessage && (
             <div role="alert" className="mt-4 flex items-start gap-2 rounded-xl border border-red-500/35 bg-red-500/10 p-3 text-left text-xs text-red-200">

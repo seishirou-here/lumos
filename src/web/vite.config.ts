@@ -29,6 +29,15 @@ export default defineConfig({
         background_color: '#09090b',
         theme_color: '#09090b',
         categories: ['productivity', 'utilities'],
+        share_target: {
+          action: '/share',
+          method: 'GET',
+          params: {
+            title: 'title',
+            text: 'text',
+            url: 'url',
+          },
+        },
         icons: [
           {
             src: '/icon.svg',

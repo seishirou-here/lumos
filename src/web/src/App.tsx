@@ -4,6 +4,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { buildScheduleDraftFromMemo } from '@shared/memoDateParser';
 import { formatLocalDate } from '@shared/recurrence';
 import { isValidIsoDate } from '@shared/safeUrl';
+import {
+  parseShareTargetFromLocation,
+  type SharedPayload,
+} from '@shared/shareTarget';
 import type {
   CalendarEventItem,
   CalendarOccurrence,
@@ -25,6 +29,7 @@ import {
   MemoStream,
   type MemoStreamFilterState,
 } from './components/MemoStream';
+import { ShareTargetSheet } from './components/ShareTargetSheet';
 import { ToastViewport } from './components/ToastViewport';
 import { TodayView } from './components/TodayView';
 import { DEFAULT_CALENDAR_TAGS } from './lib/calendarColors';
@@ -44,6 +49,11 @@ import {
   toggleFirestoreMemoPin,
   updateFirestoreMemoContent,
 } from './lib/firestoreMemos';
+import {
+  clearPendingShare,
+  readPendingShare,
+  savePendingShare,
+} from './lib/shareTargetStorage';
 import { showToast } from './lib/toast';
 import { isAnyModalOpen } from './lib/useModalDialog';
 import { cn, createMemoId, extractTags, haptic } from './lib/utils';
@@ -77,7 +87,32 @@ function parseDeepLink(): {
   }
 }
 
-function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
+function readInitialShareTarget(): SharedPayload | null {
+  try {
+    const parsed = parseShareTargetFromLocation(
+      window.location.pathname,
+      window.location.search,
+    );
+    if (parsed.isShareRoute) {
+      return parsed.payload;
+    }
+    return readPendingShare();
+  } catch {
+    return null;
+  }
+}
+
+interface LumosWorkspaceProps {
+  onSignOut: () => Promise<void>;
+  pendingShare: SharedPayload | null;
+  onClearPendingShare: () => void;
+}
+
+function LumosWorkspace({
+  onSignOut,
+  pendingShare,
+  onClearPendingShare,
+}: LumosWorkspaceProps) {
   const initialLink = parseDeepLink();
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(initialLink.tab ?? 'today');
   const [deepLinkEventId, setDeepLinkEventId] = useState<string | null>(initialLink.eventId);
@@ -198,33 +233,55 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
     };
   }, []);
 
-  const handleDump = useCallback(async (content: string, options?: { fromToday?: boolean }) => {
-    const tags = extractTags(content);
-    const hasAgyTag = tags.includes('agy');
-    const now = Date.now();
+  const handleDump = useCallback(
+    async (
+      content: string,
+      options?: { fromToday?: boolean; silentSuccessToast?: boolean },
+    ) => {
+      const tags = extractTags(content);
+      const hasAgyTag = tags.includes('agy');
+      const now = Date.now();
 
-    const memo: MemoItem = {
-      id: createMemoId(),
-      content,
-      createdAt: now,
-      status: 'pending',
-      completed: false,
-      archived: false,
-      ...(tags.length > 0 ? { tags } : {}),
-      ...(hasAgyTag ? { agyStatus: 'pending' as const, agyUpdatedAt: now } : {}),
-    };
+      const memo: MemoItem = {
+        id: createMemoId(),
+        content,
+        createdAt: now,
+        status: 'pending',
+        completed: false,
+        archived: false,
+        ...(tags.length > 0 ? { tags } : {}),
+        ...(hasAgyTag ? { agyStatus: 'pending' as const, agyUpdatedAt: now } : {}),
+      };
 
-    try {
-      await createFirestoreMemo(memo);
-      if (options?.fromToday || window.scrollY > 120) {
-        showToast({ message: 'Memo tersimpan', tone: 'success', durationMs: 2400 });
+      try {
+        await createFirestoreMemo(memo);
+        if (!options?.silentSuccessToast && (options?.fromToday || window.scrollY > 120)) {
+          showToast({ message: 'Memo tersimpan', tone: 'success', durationMs: 2400 });
+        }
+      } catch (error) {
+        console.error('Lumos: failed to write memo to Firestore.', error);
+        showToast({ message: 'Gagal menyimpan memo. Coba lagi.', tone: 'error' });
+        throw error;
       }
-    } catch (error) {
-      console.error('Lumos: failed to write memo to Firestore.', error);
-      showToast({ message: 'Gagal menyimpan memo. Coba lagi.', tone: 'error' });
-      throw error;
-    }
-  }, []);
+    },
+    [],
+  );
+
+  const handleSaveSharedMemo = useCallback(
+    async (content: string, isAgy: boolean) => {
+      await handleDump(content, { silentSuccessToast: true });
+      onClearPendingShare();
+      setSelectedTag(isAgy ? 'agy' : undefined);
+      setActiveTab('stream');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      showToast({
+        message: isAgy ? 'Tersimpan ke inbox #agy' : 'Share tersimpan ke Memos',
+        tone: 'success',
+        durationMs: 2800,
+      });
+    },
+    [handleDump, onClearPendingShare],
+  );
 
   const handleEditMemo = useCallback(async (id: string, nextContent: string, memo: MemoItem) => {
     await updateFirestoreMemoContent(id, nextContent, memo);
@@ -598,10 +655,59 @@ function LumosWorkspace({ onSignOut }: { onSignOut: () => Promise<void> }) {
       </div>
 
       <ToastViewport isComposerDocked={activeTab === 'stream'} />
+
+      {pendingShare && (
+        <ShareTargetSheet
+          payload={pendingShare}
+          onSave={handleSaveSharedMemo}
+          onDismiss={onClearPendingShare}
+        />
+      )}
     </div>
   );
 }
 
 export default function App() {
-  return <AuthGate>{(_user, onSignOut) => <LumosWorkspace onSignOut={onSignOut} />}</AuthGate>;
+  const [pendingShare, setPendingShare] = useState<SharedPayload | null>(() =>
+    readInitialShareTarget(),
+  );
+
+  useEffect(() => {
+    const syncShareFromLocation = () => {
+      const parsed = parseShareTargetFromLocation(
+        window.location.pathname,
+        window.location.search,
+      );
+      if (!parsed.isShareRoute) return;
+      window.history.replaceState({}, '', '/');
+      if (parsed.payload) {
+        savePendingShare(parsed.payload);
+        setPendingShare(parsed.payload);
+      }
+    };
+
+    syncShareFromLocation();
+    window.addEventListener('popstate', syncShareFromLocation);
+    return () => window.removeEventListener('popstate', syncShareFromLocation);
+  }, []);
+
+  const handleClearPendingShare = useCallback(() => {
+    clearPendingShare();
+    setPendingShare(null);
+  }, []);
+
+  return (
+    <AuthGate
+      hasPendingShare={pendingShare !== null}
+      pendingShareSource={pendingShare?.sourceLabel ?? null}
+    >
+      {(_user, onSignOut) => (
+        <LumosWorkspace
+          onSignOut={onSignOut}
+          pendingShare={pendingShare}
+          onClearPendingShare={handleClearPendingShare}
+        />
+      )}
+    </AuthGate>
+  );
 }
